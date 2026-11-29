@@ -52,7 +52,6 @@ class SunoPrepConfig(BaseModel):
     align_mode: str = "silence"
     beat_offset: int = 0  # nudge alignment by N beats (e.g. -1, +1) when downbeat detection lands on the wrong phase
     detect_downbeat: bool = True  # vote across bar phases using onset energy to find true beat 1
-    per_beat_warp_markers: bool = True  # write a warp marker per detected beat (resilient to BPM error / tempo drift)
 
     # Logic Pro export (off by default)
     export_logic: bool = False

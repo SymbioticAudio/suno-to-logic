@@ -1,6 +1,6 @@
 # CLI Usage
 
-The command-line tool is called `suno-to-ableton`.
+The command-line tool is called `suno-to-logic`.
 
 ## Quick analysis (read-only)
 
@@ -29,6 +29,20 @@ my-song/
     ├── midi/           # Cleaned MIDI files
     └── reports/        # manifest.json, bpm_report.json, timing_report.json
 ```
+
+## Export to Logic Pro
+
+```bash
+suno-to-logic process /path/to/my-song --export-logic
+```
+
+This writes `processed/<Song Title>.logicx`, a self-contained Logic Pro project. To export from output you already processed:
+
+```bash
+suno-to-logic export-logic /path/to/my-song
+```
+
+`logic-smoke <out_dir>` writes a tiny test project for checking that Logic opens the output. See [Logic Export](logic-export.md) for what the project contains.
 
 ## Process with all options
 

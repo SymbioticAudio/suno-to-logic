@@ -17,6 +17,19 @@ These adjust the automatic pipeline. You usually don't need to change them.
 | `--separate-missing` | off | Run stem separation on full mix |
 | `--separator` | demucs | Separation backend: `demucs` or `uvr` |
 
+## Logic export
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--export-logic` | off | Write a Logic Pro project after processing (`process` only) |
+| `--format` | logicx | Export format: `logicx` or `aaf` (`process` and `export-logic`) |
+| `--alac` | off | Store `.logicx` audio as Apple Lossless (`.caf`), about half the size |
+| `--force` | off | Overwrite an existing export (`export-logic`; `process` has its own `--force`) |
+| `--snap-bpm` | off | Round the detected BPM to a whole number |
+| `--align` | silence | `silence` keeps the intro; `downbeat` starts everything at bar 1; `none` disables alignment |
+
+`export-logic <dir>` takes `--output-dir`, `--format`, `--alac` and `--force`. `logic-smoke <out_dir>` takes no options. See [Logic Export](logic-export.md).
+
 ## Advanced features (opt-in)
 
 None of these run unless you explicitly pass the flag. Use them when the automatic results need manual correction or deeper analysis. Each has a detailed doc explaining the decisions it makes.

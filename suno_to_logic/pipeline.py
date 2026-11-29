@@ -167,8 +167,9 @@ def run_pipeline(
             trim_offset = float(min_lead) if min_lead is not None else float(manifest.leading_silence or 0.0)
         except Exception:
             trim_offset = float(manifest.leading_silence or 0.0)
-    # Update manifest with the offset that was actually applied so the export
-    # and reports reflect the true trim, not the detected downbeat.
+    # Record the trim that was actually applied to the stems. The Logic export
+    # uses offset_seconds (not the detected downbeat) to place the audio, so the
+    # first downbeat lands on a bar line and any kept intro sits in earlier bars.
     manifest.offset_seconds = trim_offset
     if config.target_sr:
         manifest.offset_samples = int(round(trim_offset * config.target_sr))

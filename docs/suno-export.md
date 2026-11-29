@@ -22,7 +22,7 @@ Suno exports **tempo-locked WAV stems** — all stems share the same BPM, sample
 
 - Stems stay aligned to the song's BPM when imported into a DAW
 - They line up on the grid without manual adjustment
-- Minimal warping is required in Ableton
+- No time-stretching is needed in Logic
 
 The preprocessor verifies this: it checks that all stems have consistent sample rates and frame counts, and warns if anything is off.
 

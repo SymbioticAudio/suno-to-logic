@@ -1,7 +1,5 @@
 site_name: Suno to Logic
 site_description: Turn your Suno AI songs into production-ready Logic Pro projects
-repo_url: https://github.com/steven-ahfu/suno-to-logic
-
 
 theme:
   name: material
@@ -96,6 +94,8 @@ nav:
       - CLI Flags Reference: cli-flags.md
       - Workflow Examples: workflows.md
       - Reports & Output: reports.md
+      - Logic Export: logic-export.md
+      - Logic Validation: logic-validation.md
   - Advanced Features:
       - Overview: features/index.md
       - Stem Quality Judgment: features/stem-quality-judgment.md

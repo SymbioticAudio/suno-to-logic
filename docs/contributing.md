@@ -8,8 +8,8 @@ Contributions are welcome! This guide covers how to set up a development environ
 
 ```bash
 # From your fork:
-git clone https://github.com/<your-username>/suno-to-ableton.git
-cd suno-to-ableton
+git clone https://github.com/<your-username>/suno-to-logic.git
+cd suno-to-logic
 ```
 
 ### 2. Development install
@@ -155,4 +155,4 @@ When adding or changing features, update the relevant docs.
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the same license as the project. See [LICENSE](https://github.com/steven-ahfu/suno-to-ableton/blob/main/LICENSE).
+By contributing, you agree that your contributions will be licensed under the same license as the project. See [LICENSE](https://github.com/steven-ahfu/suno-to-ableton/blob/main/LICENSE) (AGPL-3.0).

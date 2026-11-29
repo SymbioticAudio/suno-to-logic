@@ -136,9 +136,6 @@ def process(
     detect_downbeat: bool = typer.Option(
         True, "--detect-downbeat/--no-detect-downbeat", help="Use kick-energy bar voting to find the true beat 1 (vs first detected beat)"
     ),
-    per_beat_warp_markers: bool = typer.Option(
-        True, "--per-beat-warp/--no-per-beat-warp", help="Write a warp marker per detected beat (resilient to BPM error and tempo drift)"
-    ),
     export_logic: bool = typer.Option(
         False, "--export-logic", help="Export a Logic Pro project after processing"
     ),
@@ -177,7 +174,6 @@ def process(
         align_mode=align_mode,
         beat_offset=beat_offset,
         detect_downbeat=detect_downbeat,
-        per_beat_warp_markers=per_beat_warp_markers,
         export_logic=export_logic,
         export_format=export_format,
         lossless=alac,

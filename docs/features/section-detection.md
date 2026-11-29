@@ -8,11 +8,11 @@ Identifies structural sections in the song — intro, verse, pre-chorus, chorus,
 
 - **Where do sections start and end?** Builds an MFCC recurrence matrix and applies a checkerboard novelty kernel to find boundaries.
 - **What is each section?** Labels boundaries based on energy profiles, repetition, and position in the song.
-- **Where are good loop/cut points?** Identifies section boundaries that align with bar lines for clean arrangement editing in Ableton.
+- **Where are good loop/cut points?** Identifies section boundaries that align with bar lines for clean arrangement editing in Logic.
 
 ## When to use it
 
-- When you want Ableton locators placed at section boundaries
+- When you want Logic markers placed at section boundaries (`--export-logic`)
 - When you're rearranging a song and need to know where the chorus starts
 - When batch-processing and want a structural overview of each song without listening
 

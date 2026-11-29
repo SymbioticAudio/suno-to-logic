@@ -91,10 +91,12 @@ uv --version
 ## Step 4: Clone and install the preprocessor
 
 ```bash
-git clone https://github.com/steven-ahfu/suno-to-ableton.git
-cd suno-to-ableton
+git clone <your-repo-url>
+cd suno-to-logic
 uv sync
 ```
+
+`uv sync` also installs the Logic project writer ([LogicProFormatWriter](https://github.com/jonkubis/LogicProFormatWriter), pinned git dependency), so `.logicx` export works out of the box. Git must be available to fetch it.
 
 This installs everything needed for the default processing pipeline: stem discovery, naming, sample-rate conversion, silence trimming, BPM detection, grid alignment, MIDI cleanup, and report generation.
 
@@ -109,6 +111,14 @@ uv sync --extra tui
 ```
 
 Installs [Textual](https://textual.textualize.io/) automatically.
+
+### AAF fallback export
+
+Only needed for `--format aaf`, the fallback if Logic won't open a `.logicx`. See [Logic Export](logic-export.md#aaf-fallback).
+
+```bash
+uv sync --extra aaf
+```
 
 ### Stem separation (CPU)
 
@@ -172,7 +182,7 @@ uv run python -c "import torch; print(f'PyTorch {torch.__version__}, CUDA: {torc
 ## Updating
 
 ```bash
-cd suno-to-ableton
+cd suno-to-logic
 git pull
 uv sync
 ```
@@ -195,6 +205,7 @@ rm -rf .venv
 | **rich** | Terminal output formatting |
 | **typer** | CLI framework |
 | **pydantic** | Data models and serialization |
+| **logicx** (LogicProFormatWriter) | Writes native `.logicx` projects |
 | **textual** | TUI (optional — `.[tui]`) |
 | **demucs** | AI stem separation — Meta's model (optional — `.[separation]`) |
 | **audio-separator** | UVR stem separation backend (optional — `.[separation]`) |

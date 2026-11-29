@@ -31,3 +31,13 @@ Export a song, copy its `.logicx` to the Mac, and open it.
 6. The song's first downbeat lands exactly on bar `downbeat_bar` (shown in the
    export report).
 7. Jump to the end of the song: the drums still hit on the grid.
+
+## AAF fallback
+
+Only needed if you exported with `--format aaf`. In Logic, import the
+`(Logic).mid` file first, because it sets the tempo and markers. Then import the
+`.aaf` file.
+
+1. The tempo and markers match the real-song checklist above.
+2. The audio tracks are present and line up with the MIDI notes and bar lines.
+3. Every stem plays in stereo. A stem that plays on one side only is a bug.

@@ -1,22 +1,19 @@
 # suno-to-logic
 
-![suno-to-ableton](docs/assets/suno-to-ableton-header.png)
 
-
-Turn your Suno AI songs into production-ready Ableton Live sessions. Export stems and MIDI from [suno.ai](https://suno.ai), run one command, and open a fully laid-out `.als` file — every track named, grid-aligned, tempo-matched, and ready to remix.
-
-> **[Read the full documentation](https://steven-ahfu.github.io/suno-to-ableton/)**
+Turn your Suno AI songs into production-ready Logic Pro projects. Export stems and MIDI from [suno.ai](https://suno.ai), run one command, and open a native `.logicx` project with every track named, tempo-matched, and laid out on the bar grid.
 
 ## What it does
 
-Automates all the tedious work between exporting from Suno and actually producing in Ableton:
+Automates all the tedious work between exporting from Suno and actually producing in Logic Pro:
 
 - **Stem cleanup** — renames, normalizes, trims silence, and routes each stem to the correct track
-- **Tempo and grid alignment** — detects BPM, aligns the first downbeat, and snaps everything to the grid
+- **Tempo and grid alignment** — detects BPM and puts the first downbeat on a bar line
 - **MIDI cleanup** — strips junk notes, fixes quantization, and sets the correct tempo
 - **Arrangement detection** — identifies song sections like intro, verse, chorus, and bridge
 - **Stem comparison** — evaluates stem quality and picks the cleanest version when alternatives exist
 - **Key and harmony correction** — detects the key and fixes wrong notes in MIDI
+- **Logic export** — writes a `.logicx` project with MIDI tracks, audio tracks, tempo, and section markers; see [Logic Export](docs/logic-export.md)
 
 ## Quick start
 
@@ -32,8 +29,8 @@ Automates all the tedious work between exporting from Suno and actually producin
 ### Install
 
 ```bash
-git clone https://github.com/steven-ahfu/suno-to-ableton.git
-cd suno-to-ableton
+git clone <your-repo-url>
+cd suno-to-logic
 uv sync
 ```
 
@@ -76,8 +73,10 @@ my-song/
 uv run suno-to-logic analyze ~/suno-exports/my-song
 
 # Full processing pipeline
-uv run suno-to-logic process ~/suno-exports/my-song
+uv run suno-to-logic process ~/suno-exports/my-song --export-logic
 ```
+
+The project is written to `processed/<Song Title>.logicx`. See **[Logic Export](docs/logic-export.md)**.
 
 > See **[CLI Usage](docs/usage-cli.md)** for the complete CLI reference, all flags, workflow examples, and advanced feature usage.
 
@@ -87,6 +86,8 @@ uv run suno-to-logic process ~/suno-exports/my-song
 |-----|----------|
 | **[Installation](docs/install.md)** | Prerequisites, platform-specific install commands, optional extras, dependency reference |
 | **[Exporting from Suno](docs/suno-export.md)** | How to get your stems and MIDI out of Suno |
+| **[Logic Export](docs/logic-export.md)** | What the `.logicx` contains, limits, AAF fallback |
+| **[Logic Validation](docs/logic-validation.md)** | Checklist for opening a result in Logic Pro |
 | **Usage** | |
 | &nbsp;&nbsp;[CLI](docs/usage-cli.md) | CLI commands and workflow |
 | &nbsp;&nbsp;[TUI](docs/usage-tui.md) | Interactive terminal interface |
@@ -107,10 +108,11 @@ uv run suno-to-logic process ~/suno-exports/my-song
 
 See **[Contributing](docs/contributing.md)** for development setup, project structure, and how to submit changes.
 
-## Acknowledgments
+## Credits
 
-- [suno-to-ableton](https://github.com/steven-ahfu/suno-to-ableton) — the upstream project this is forked from (AGPL-3.0)
+- [steven-ahfu/suno-to-ableton](https://github.com/steven-ahfu/suno-to-ableton) — the upstream project this is forked from (AGPL-3.0)
+- [jonkubis/LogicProFormatWriter](https://github.com/jonkubis/LogicProFormatWriter) — writes the `.logicx` projects (MIT)
 
 ## License
 
-See [LICENSE](LICENSE).
+AGPL-3.0, the same as the upstream project. See [LICENSE](LICENSE).
