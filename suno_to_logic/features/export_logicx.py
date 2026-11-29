@@ -201,8 +201,26 @@ def build_smoke(out_dir: Path) -> Path:
 DEFAULT_SAMPLE_RATE = 48000
 
 
-def load_sections(config: SunoPrepConfig) -> list[Section]:
-    """Sections from `reports/sections.json` (written by detect-sections), else none."""
+MIDI_VARIANT_FEATURES = ("repair_midi", "requantize_midi")
+
+
+def _run_outputs(manifest: ProcessingManifest, features: tuple[str, ...]) -> set[Path]:
+    """Output files that this run's invocations of `features` wrote."""
+    return {
+        Path(p)
+        for inv in manifest.features_invoked
+        if inv.feature in features
+        for p in inv.output_files
+    }
+
+
+def load_sections(config: SunoPrepConfig, manifest: ProcessingManifest) -> list[Section]:
+    """Sections from `reports/sections.json` if this run detected sections, else none.
+
+    A sections.json left over from an earlier run is ignored.
+    """
+    if not any(inv.feature == "detect_sections" for inv in manifest.features_invoked):
+        return []
     path = config.reports_dir / "sections.json"
     if not path.exists():
         return []
@@ -233,6 +251,7 @@ def build_session_spec(
             files.append(g)
             present.add(g.stem_type)
 
+    produced = _run_outputs(manifest, MIDI_VARIANT_FEATURES)
     return SessionSpec(
         bpm=bpm,
         sample_rate=_export_sample_rate(manifest),
@@ -243,7 +262,7 @@ def build_session_spec(
         midi=[
             MidiTrackSpec(
                 name=midi_track_name(f.stem_type),
-                notes=midi_notes_from_file(select_midi_variant(f.output_path), bpm, tick),
+                notes=midi_notes_from_file(select_midi_variant(f.output_path, produced), bpm, tick),
                 tick=tick,
             )
             for f in manifest.midi_files
@@ -356,7 +375,7 @@ def run_export_logic(
                 f"resampling to {DEFAULT_SAMPLE_RATE}"
             )
 
-        spec = build_session_spec(manifest, config, load_sections(config))  # raises on no BPM
+        spec = build_session_spec(manifest, config, load_sections(config, manifest))  # raises on no BPM
         placement = compute_placement(
             manifest.downbeat_time, manifest.offset_seconds or 0.0, manifest.bpm
         )

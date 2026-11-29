@@ -26,7 +26,7 @@ from suno_to_logic.features.export_logicx import (
     run_export_logic,
     to_pcm24,
 )
-from suno_to_logic.models import ProcessedFile, ProcessingManifest, StemType
+from suno_to_logic.models import FeatureInvocation, ProcessedFile, ProcessingManifest, StemType
 from suno_to_logic.reporting import write_manifest
 
 SR = 48000
@@ -253,7 +253,10 @@ def make_processed_song(root: Path) -> tuple[ProcessingManifest, SunoPrepConfig]
         return ProcessedFile(output_path=wav, stem_type=stem_type, was_generated=generated)
 
     cleaned = _write_midi(config.midi_dir / "song.mid", [(40, 0.0, 0.5)])
-    _write_midi(config.midi_dir / "song.repaired.mid", [(43, 0.5, 1.0), (45, 1.0, 1.5)])
+    repaired = _write_midi(
+        config.midi_dir / "song.repaired.mid", [(43, 0.5, 1.0), (45, 1.0, 1.5)]
+    )
+    sections_path = config.reports_dir / "sections.json"
 
     manifest = ProcessingManifest(
         song_title=SONG_TITLE,
@@ -272,8 +275,15 @@ def make_processed_song(root: Path) -> tuple[ProcessingManifest, SunoPrepConfig]
             stem("gen_guitar", StemType.GUITAR, config.generated_stems_dir, generated=True),
         ],
         midi_files=[ProcessedFile(output_path=cleaned, stem_type=StemType.BASS)],
+        features_invoked=[
+            FeatureInvocation(feature="detect_sections", output_files=[sections_path]),
+            FeatureInvocation(
+                feature="repair_midi", mode="apply",
+                output_files=[config.reports_dir / "midi_repair.json", repaired],
+            ),
+        ],
     )
-    (config.reports_dir / "sections.json").write_text(json.dumps({
+    sections_path.write_text(json.dumps({
         "method": "fixture",
         "sections": [
             {"label": "intro", "start_time": 0.0, "end_time": 6.6},
@@ -285,15 +295,35 @@ def make_processed_song(root: Path) -> tuple[ProcessingManifest, SunoPrepConfig]
 
 
 def test_load_sections(tmp_path):
-    _manifest, config = make_processed_song(tmp_path)
-    assert [s.label for s in load_sections(config)] == ["intro", "verse"]
+    manifest, config = make_processed_song(tmp_path)
+    assert [s.label for s in load_sections(config, manifest)] == ["intro", "verse"]
     (config.reports_dir / "sections.json").unlink()
-    assert load_sections(config) == []
+    assert load_sections(config, manifest) == []
+
+
+def test_load_sections_ignores_stale_file(tmp_path):
+    # sections.json from an earlier run is ignored unless this run detected sections.
+    manifest, config = make_processed_song(tmp_path)
+    manifest.features_invoked = [
+        f for f in manifest.features_invoked if f.feature != "detect_sections"
+    ]
+    assert (config.reports_dir / "sections.json").exists()
+    assert load_sections(config, manifest) == []
+
+
+def test_spec_ignores_stale_midi_variant(tmp_path):
+    # song.repaired.mid is on disk but this run's repair_midi didn't produce it.
+    manifest, config = make_processed_song(tmp_path)
+    manifest.features_invoked = [
+        f for f in manifest.features_invoked if f.feature != "repair_midi"
+    ]
+    spec = build_session_spec(manifest, config, [])
+    assert spec.midi[0].notes == [(0, 40, 100, 960)]
 
 
 def test_spec_from_manifest(tmp_path):
     manifest, config = make_processed_song(tmp_path)
-    spec = build_session_spec(manifest, config, load_sections(config))
+    spec = build_session_spec(manifest, config, load_sections(config, manifest))
 
     assert spec.bpm == 120.0
     assert spec.sample_rate == 48000

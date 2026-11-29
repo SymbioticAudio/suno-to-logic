@@ -48,10 +48,16 @@ def section_markers(
     return sorted(seen.items())
 
 
-def select_midi_variant(cleaned: Path) -> Path:
+def select_midi_variant(cleaned: Path, produced: set[Path]) -> Path:
+    """The most-processed variant of `cleaned` that this run produced.
+
+    `produced` is this run's repair/requantize output files; variants that merely
+    exist on disk (left by an earlier run) are ignored.
+    Precedence: repaired > requantized > cleaned.
+    """
     for suffix in (".repaired.mid", ".requantized.mid"):
         candidate = cleaned.with_name(cleaned.stem + suffix)
-        if candidate.exists():
+        if candidate in produced:
             return candidate
     return cleaned
 

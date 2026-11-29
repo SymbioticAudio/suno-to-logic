@@ -57,12 +57,23 @@ def test_markers_empty():
 
 def test_select_midi_variant(tmp_path):
     cleaned = tmp_path / "song.mid"
-    cleaned.write_bytes(b"")
-    assert select_midi_variant(cleaned) == cleaned
-    (tmp_path / "song.requantized.mid").write_bytes(b"")
-    assert select_midi_variant(cleaned) == tmp_path / "song.requantized.mid"
-    (tmp_path / "song.repaired.mid").write_bytes(b"")
-    assert select_midi_variant(cleaned) == tmp_path / "song.repaired.mid"
+    requantized = tmp_path / "song.requantized.mid"
+    repaired = tmp_path / "song.repaired.mid"
+    for p in (cleaned, requantized, repaired):
+        p.write_bytes(b"")
+    assert select_midi_variant(cleaned, set()) == cleaned
+    assert select_midi_variant(cleaned, {requantized}) == requantized
+    assert select_midi_variant(cleaned, {requantized, repaired}) == repaired
+
+
+def test_select_midi_variant_ignores_stale_files(tmp_path):
+    # Variants left on disk by an earlier run are not this run's output.
+    cleaned = tmp_path / "song.mid"
+    for name in ("song.mid", "song.repaired.mid", "song.requantized.mid"):
+        (tmp_path / name).write_bytes(b"")
+    assert select_midi_variant(cleaned, set()) == cleaned
+    other = tmp_path / "other.repaired.mid"
+    assert select_midi_variant(cleaned, {other}) == cleaned
 
 
 def test_order_stems():
