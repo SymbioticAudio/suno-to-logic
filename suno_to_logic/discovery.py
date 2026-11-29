@@ -21,6 +21,17 @@ MIDI_EXTENSIONS = {".mid", ".midi"}
 # Matches Suno's "0 name.wav", "1 FX.wav", etc.
 NUMBERED_STEM_RE = re.compile(r"^(\d+)\s+(.+)$")
 
+# Logic writes "Smart Tempo Multitrack Set N.aif" analysis files into folders it has opened.
+LOGIC_ARTIFACT_PREFIX = "smart tempo multitrack set"
+
+
+def is_logic_artifact(path: Path) -> bool:
+    """True for Logic-generated Smart Tempo analysis audio, which is not a stem."""
+    return (
+        path.suffix.lower() in AUDIO_EXTENSIONS
+        and path.stem.lower().startswith(LOGIC_ARTIFACT_PREFIX)
+    )
+
 
 def _classify_stem_name(name: str) -> StemType:
     """Map a stem name like 'Drums' or 'Backing_Vocals' to a StemType."""
@@ -227,6 +238,12 @@ def discover_project(source_dir: Path) -> ProjectInventory:
 
         # Audio files
         if suffix not in AUDIO_EXTENSIONS:
+            continue
+
+        if is_logic_artifact(file_path):
+            inventory.warnings.append(
+                f"Skipped Logic Smart Tempo file: {file_path.name}"
+            )
             continue
 
         match = NUMBERED_STEM_RE.match(stem)

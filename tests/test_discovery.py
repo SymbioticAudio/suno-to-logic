@@ -3,6 +3,9 @@
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
+import soundfile as sf
+
 from suno_to_logic.discovery import (
     AUDIO_EXTENSIONS,
     MIDI_EXTENSIONS,
@@ -10,6 +13,7 @@ from suno_to_logic.discovery import (
     _classify_stem_name,
     _sanitize_title,
     discover_project,
+    is_logic_artifact,
     scan_for_projects,
 )
 from suno_to_logic.models import FileRole, StemType
@@ -85,6 +89,18 @@ class TestNumberedStemRegex:
     def test_no_match(self):
         assert NUMBERED_STEM_RE.match("Song") is None
         assert NUMBERED_STEM_RE.match("Drums") is None
+
+
+class TestIsLogicArtifact:
+    def test_smart_tempo_audio_files_are_artifacts(self):
+        assert is_logic_artifact(Path("Smart Tempo Multitrack Set 1.aif"))
+        assert is_logic_artifact(Path("smart tempo multitrack set 12.wav"))
+
+    def test_regular_stems_are_not_artifacts(self):
+        assert not is_logic_artifact(Path("WednesdaySoonSuno (Drums).wav"))
+
+    def test_smart_tempo_midi_is_not_an_artifact(self):
+        assert not is_logic_artifact(Path("Smart Tempo Multitrack Set 1.mid"))
 
 
 class TestExtensions:
@@ -205,6 +221,24 @@ class TestDiscoverProject:
         (tmp_path / "Cool Song - Remix.mid").touch()
         inv = discover_project(tmp_path)
         assert inv.song_title == "Cool Song"
+
+    def test_discovery_skips_smart_tempo_file(self, tmp_path):
+        samples = np.zeros((100, 2), dtype="float32")
+        sf.write(str(tmp_path / "Song (Drums).wav"), samples, 44100, subtype="PCM_16")
+        sf.write(str(tmp_path / "Song (Bass).wav"), samples, 44100, subtype="PCM_16")
+        sf.write(
+            str(tmp_path / "Smart Tempo Multitrack Set 1.aif"),
+            samples[:, :1], 44100, format="AIFF", subtype="PCM_16",
+        )
+
+        inv = discover_project(tmp_path)
+
+        assert len(inv.stems) == 2
+        assert all(stem.stem_type != StemType.OTHER for stem in inv.stems)
+        assert any(
+            "Skipped Logic Smart Tempo file: Smart Tempo Multitrack Set 1.aif" in w
+            for w in inv.warnings
+        )
 
     def test_midi_stem_type_inferred_from_parenthetical_name(self, tmp_path):
         (tmp_path / "Cool Song (Bass).mid").touch()
