@@ -21,10 +21,10 @@ Suno's MIDI export is a transcription, not the original sequence — it contains
 
 ```bash
 # Analyze without modifying
-suno-to-ableton repair-midi /path/to/my-song
+suno-to-logic repair-midi /path/to/my-song
 
 # Fix and write corrected MIDI
-suno-to-ableton repair-midi /path/to/my-song --apply
+suno-to-logic repair-midi /path/to/my-song --apply
 ```
 
 ## What `--apply` does

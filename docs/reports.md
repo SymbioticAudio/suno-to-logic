@@ -10,7 +10,6 @@ my-song/
     ├── stems/          # Normalized, trimmed WAVs
     ├── midi/           # Cleaned MIDI files
     ├── reports/        # Analysis reports (JSON)
-    └── Song.als        # Ableton Live Set (if --export-als was used)
 ```
 
 ## Report files
@@ -28,7 +27,7 @@ The `processed/reports/` directory contains:
 Use the `report` subcommand to view an existing manifest in a formatted table:
 
 ```bash
-suno-to-ableton report /path/to/my-song
+suno-to-logic report /path/to/my-song
 ```
 
 ## manifest.json

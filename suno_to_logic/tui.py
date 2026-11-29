@@ -1,4 +1,4 @@
-"""Textual TUI for suno-to-ableton."""
+"""Textual TUI for suno-to-logic."""
 
 from __future__ import annotations
 
@@ -54,8 +54,8 @@ class HelpFooter(VContainer):
         yield Static("", id="help-bar")
         yield Footer()
 
-import suno_to_ableton.pipeline as pipeline_module
-import suno_to_ableton.reporting as reporting_module
+import suno_to_logic.pipeline as pipeline_module
+import suno_to_logic.reporting as reporting_module
 from .config import SunoPrepConfig
 from .discovery import discover_project, scan_for_projects
 from .models import ProcessingManifest, ProjectInventory
@@ -85,7 +85,7 @@ TOOLTIPS: dict[str, str] = {
     # Audio config
     "target-sr": (
         "Target sample rate (Hz) for output audio. "
-        "48000 is standard for Ableton Live."
+        "48000 is standard for Logic Pro."
     ),
     "quantize-grid": (
         "MIDI quantization grid (e.g. 1/16, 1/8, 1/32). "
@@ -146,15 +146,6 @@ TOOLTIPS: dict[str, str] = {
     "requantize-mode": (
         "Light = gentle nudge, Strict = hard snap, "
         "Swing = add swing feel, Triplet = triplet grid."
-    ),
-
-    # Export ALS
-    "export-als": (
-        "Generate an Ableton Live Set (.als) from processed output. Experimental."
-    ),
-    "als-template": (
-        "Path to Ableton .als template. "
-        "Auto-detected from templates/ directory if left blank."
     ),
 
     # Tables / panels
@@ -476,8 +467,8 @@ class ProcessingScreen(Screen):
 class SunoPrepTUI(App):
     """Suno export preprocessor TUI."""
 
-    TITLE = "suno-to-ableton"
-    SUB_TITLE = "Suno AI Export Preprocessor for Ableton Live"
+    TITLE = "suno-to-logic"
+    SUB_TITLE = "Suno AI Export Preprocessor for Logic Pro"
 
     CSS = """
     Screen {
@@ -571,34 +562,6 @@ class SunoPrepTUI(App):
     .phase2-field Select {
         width: 18;
         margin-left: -2;
-    }
-
-    /* ── Export ── */
-    #export-row {
-        height: auto;
-        margin: 0 1 0 1;
-        align: left middle;
-    }
-    #export-row Checkbox {
-        width: auto;
-        margin: 1 1 0 0;
-    }
-    .export-field {
-        width: 1fr;
-        height: auto;
-        margin: 0 0 0 2;
-    }
-    .export-field Label {
-        height: 1;
-        width: auto;
-        margin: 0 0 0 1;
-        color: $text-muted;
-    }
-    .export-field Input {
-        width: 1fr;
-    }
-    .export-field.-disabled {
-        opacity: 40%;
     }
 
     /* ── Projects table ── */
@@ -702,17 +665,6 @@ class SunoPrepTUI(App):
                         allow_blank=False,
                     )
 
-            # Export ALS
-            yield Rule(classes="section-rule")
-            with Horizontal(id="export-row"):
-                yield Checkbox("Export ALS (experimental)", id="export-als")
-                with Vertical(classes="export-field"):
-                    yield Label("Template:")
-                    yield Input(
-                        placeholder="(auto-detect)",
-                        id="als-template",
-                    )
-
             yield DataTable(id="inventory")
             yield Log(id="pipeline-log", auto_scroll=True)
         yield HelpFooter()
@@ -725,9 +677,6 @@ class SunoPrepTUI(App):
         # Set up projects table columns
         proj_table = self.query_one("#projects-table", DataTable)
         proj_table.add_columns("Song Title", "Directory")
-
-        # Template field starts disabled (Export ALS unchecked by default)
-        self._toggle_template_field(False)
 
         # Apply tooltips to all interactive widgets
         self._apply_tooltips()
@@ -767,46 +716,6 @@ class SunoPrepTUI(App):
         # Only clear if nothing else is focused
         if self.screen.focused is None:
             self._update_help_bar(None)
-
-    def _toggle_template_field(self, enabled: bool) -> None:
-        """Enable/disable the template field based on Export ALS checkbox."""
-        template_input = self.query_one("#als-template", Input)
-        template_input.disabled = not enabled
-        export_field = self.query_one(".export-field")
-        if enabled:
-            export_field.remove_class("-disabled")
-            # Auto-detect template if field is empty
-            if not template_input.value.strip():
-                detected = self._detect_template()
-                if detected:
-                    template_input.value = str(detected)
-        else:
-            export_field.add_class("-disabled")
-
-    def _detect_template(self) -> Path | None:
-        """Try to find the Ableton template in common locations."""
-        repo_root = Path(__file__).parent.parent
-        source_dir_str = self.query_one("#source-dir", Input).value.strip()
-        source_dir = Path(source_dir_str) if source_dir_str else None
-
-        candidates = [
-            repo_root / "templates" / "Ableton 12 Template.als",
-        ]
-        if source_dir:
-            candidates.extend([
-                source_dir / "Example.als",
-                source_dir.parent / "Example.als",
-            ])
-        candidates.append(repo_root / "Example.als")
-
-        for p in candidates:
-            if p.exists():
-                return p
-        return None
-
-    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
-        if event.checkbox.id == "export-als":
-            self._toggle_template_field(event.value)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "scan":
@@ -957,9 +866,6 @@ class SunoPrepTUI(App):
         """Build a SunoPrepConfig from current UI widget values."""
         source_dir = Path(self.query_one("#source-dir", Input).value).resolve()
 
-        als_template_str = self.query_one("#als-template", Input).value.strip()
-        als_template = Path(als_template_str) if als_template_str else None
-
         return SunoPrepConfig(
             source_dir=source_dir,
             output_dir=Path("processed"),
@@ -980,9 +886,6 @@ class SunoPrepTUI(App):
             requantize_mode=str(self.query_one("#requantize-mode", Select).value),
             reseparate=self.query_one("#reseparate", Checkbox).value,
             apply_features=self.query_one("#apply-features", Checkbox).value,
-            # ALS export
-            export_als=self.query_one("#export-als", Checkbox).value,
-            als_template=als_template,
         )
 
     def _on_processing_done(self, output_dir: Path | None) -> None:

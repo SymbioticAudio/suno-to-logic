@@ -2,7 +2,7 @@
 
 import time
 
-from suno_to_ableton.progress import (
+from suno_to_logic.progress import (
     PIPELINE_STEPS,
     PipelineStep,
     StepStatus,

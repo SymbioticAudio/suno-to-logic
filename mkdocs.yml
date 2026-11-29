@@ -1,6 +1,6 @@
-site_name: Suno to Ableton
-site_description: Turn your Suno AI songs into production-ready Ableton Live sessions
-repo_url: https://github.com/steven-ahfu/suno-to-ableton
+site_name: Suno to Logic
+site_description: Turn your Suno AI songs into production-ready Logic Pro projects
+repo_url: https://github.com/steven-ahfu/suno-to-logic
 
 
 theme:
@@ -94,7 +94,6 @@ nav:
       - CLI: usage-cli.md
       - TUI: usage-tui.md
       - CLI Flags Reference: cli-flags.md
-      - ALS Export: als-export.md
       - Workflow Examples: workflows.md
       - Reports & Output: reports.md
   - Advanced Features:

@@ -24,13 +24,13 @@ Suno provides stems, but sometimes they're incomplete or low quality. AI stem se
 
 ```bash
 # Generate missing stems with Demucs
-suno-to-ableton process /path/to/my-song --separate-missing
+suno-to-logic process /path/to/my-song --separate-missing
 
 # Re-run with UVR instead
-suno-to-ableton reseparate /path/to/my-song --separator uvr
+suno-to-logic reseparate /path/to/my-song --separator uvr
 
 # Standalone separation
-suno-to-ableton separate /path/to/my-song --separator demucs
+suno-to-logic separate /path/to/my-song --separator demucs
 ```
 
 ## Combining with stem quality judgment
@@ -38,7 +38,7 @@ suno-to-ableton separate /path/to/my-song --separator demucs
 Run `--choose-stems` after separation to automatically compare originals vs generated stems:
 
 ```bash
-suno-to-ableton process /path/to/my-song \
+suno-to-logic process /path/to/my-song \
   --separate-missing \
   --choose-stems \
   --apply

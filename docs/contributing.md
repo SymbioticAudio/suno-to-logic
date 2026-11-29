@@ -25,14 +25,14 @@ uv sync --group dev --extra tui --extra separation
 ### 3. Verify
 
 ```bash
-uv run suno-to-ableton --help
+uv run suno-to-logic --help
 uv run pytest tests/ -v
 ```
 
 ## Project structure
 
 ```
-suno_to_ableton/
+suno_to_logic/
 ├── cli.py                  # Typer CLI entry point and subcommands
 ├── pipeline.py             # Main processing pipeline orchestration
 ├── discovery.py            # Stem/MIDI file discovery and naming
@@ -53,7 +53,6 @@ suno_to_ableton/
     ├── repair_midi.py      # Harmonic MIDI repair
     ├── requantize_midi.py  # Groove-aware requantization
     ├── reseparate.py       # Targeted re-separation
-    └── export_als.py       # Ableton Live Set generation
 
 tests/
 ├── test_models.py          # Data model unit tests
@@ -133,7 +132,7 @@ When adding new features, add tests for any pure logic (models, computation, cla
 
 ### Adding a new advanced feature
 
-Advanced features live in `suno_to_ableton/features/`. To add one:
+Advanced features live in `suno_to_logic/features/`. To add one:
 
 1. Create a new module in `features/` following the pattern of existing ones
 2. Add the CLI flag in `cli.py`

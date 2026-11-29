@@ -3,7 +3,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from suno_to_ableton.discovery import (
+from suno_to_logic.discovery import (
     AUDIO_EXTENSIONS,
     MIDI_EXTENSIONS,
     NUMBERED_STEM_RE,
@@ -12,7 +12,7 @@ from suno_to_ableton.discovery import (
     discover_project,
     scan_for_projects,
 )
-from suno_to_ableton.models import FileRole, StemType
+from suno_to_logic.models import FileRole, StemType
 
 
 class TestClassifyStemName:
@@ -119,7 +119,7 @@ class TestDiscoverProject:
         assert inv.midi_files[0].role == FileRole.MIDI
         assert inv.song_title == "song"
 
-    @patch("suno_to_ableton.discovery._probe_audio", return_value={
+    @patch("suno_to_logic.discovery._probe_audio", return_value={
         "sample_rate": 44100, "channels": 2, "frames": 100000,
         "duration_seconds": 2.27, "subtype": "PCM_16",
     })
@@ -139,7 +139,7 @@ class TestDiscoverProject:
         assert inv.stems[0].stem_type == StemType.DRUMS
         assert inv.stems[1].stem_type == StemType.BASS
 
-    @patch("suno_to_ableton.discovery._probe_audio", return_value={
+    @patch("suno_to_logic.discovery._probe_audio", return_value={
         "sample_rate": 44100, "channels": 2, "frames": 100000,
         "duration_seconds": 2.27, "subtype": "PCM_16",
     })
@@ -155,7 +155,7 @@ class TestDiscoverProject:
         assert [stem.track_number for stem in inv.stems] == [0, 1]
         assert inv.song_title == "Song"
 
-    @patch("suno_to_ableton.discovery._probe_audio", return_value={})
+    @patch("suno_to_logic.discovery._probe_audio", return_value={})
     def test_unnumbered_audio_warns(self, mock_probe, tmp_path):
         (tmp_path / "random_audio.wav").touch()
 
@@ -163,7 +163,7 @@ class TestDiscoverProject:
         assert len(inv.stems) == 1
         assert any("without track number" in w for w in inv.warnings)
 
-    @patch("suno_to_ableton.discovery._probe_audio", return_value={
+    @patch("suno_to_logic.discovery._probe_audio", return_value={
         "sample_rate": 44100, "channels": 2, "frames": 100000,
         "duration_seconds": 2.27, "subtype": "PCM_16",
     })
@@ -182,7 +182,7 @@ class TestDiscoverProject:
         inv = discover_project(tmp_path)
         assert inv.stems == []
 
-    @patch("suno_to_ableton.discovery._probe_audio")
+    @patch("suno_to_logic.discovery._probe_audio")
     def test_inconsistent_sample_rates_warns(self, mock_probe, tmp_path):
         call_count = {"n": 0}
 

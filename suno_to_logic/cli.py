@@ -1,4 +1,4 @@
-"""Typer CLI for suno-to-ableton."""
+"""Typer CLI for suno-to-logic."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ from .reporting import (
 )
 
 app = typer.Typer(
-    name="suno-to-ableton",
-    help="Suno AI export preprocessor for Ableton Live",
+    name="suno-to-logic",
+    help="Suno AI export preprocessor for Logic Pro",
     no_args_is_help=True,
 )
 
@@ -118,15 +118,6 @@ def process(
     apply_features: bool = typer.Option(
         False, "--apply", help="Write advanced feature changes to output files"
     ),
-    export_als: bool = typer.Option(
-        False, "--export-als", help="Generate Ableton Live Set file"
-    ),
-    als_template: Optional[Path] = typer.Option(
-        None, "--als-template", help="Path to Ableton .als template"
-    ),
-    ableton_version: int = typer.Option(
-        12, "--ableton-version", help="Target Ableton Live version (10, 11 or 12)"
-    ),
     bpm: Optional[float] = typer.Option(
         None, "--bpm", help="Manual BPM override (bypasses detection)"
     ),
@@ -171,9 +162,6 @@ def process(
         requantize_mode=requantize_mode,
         reseparate=reseparate,
         apply_features=apply_features,
-        export_als=export_als,
-        als_template=als_template,
-        ableton_version=ableton_version,
         bpm_override=bpm,
         snap_bpm=snap_bpm,
         align_downbeat=align_downbeat,
@@ -251,7 +239,7 @@ def report(
 
     if not manifest_path.exists():
         console.print(f"[red]No manifest found at {manifest_path}[/red]")
-        console.print("Run 'suno-to-ableton process' first to generate a manifest.")
+        console.print("Run 'suno-to-logic process' first to generate a manifest.")
         raise typer.Exit(1)
 
     with open(manifest_path) as f:
@@ -427,46 +415,6 @@ def reseparate_cmd(
         console.print(f"\n[green]Generated {len(result.output_stems)} stems:[/green]")
         for p in result.output_stems:
             console.print(f"  {p.name}")
-    for w in invocation.warnings:
-        console.print(f"[yellow]{w}[/yellow]")
-
-
-@app.command(name="export-als")
-def export_als_cmd(
-    source_dir: Path = typer.Argument(".", help="Project directory"),
-    output_dir: Path = typer.Option("processed", "--output-dir", "-o"),
-    als_template: Optional[Path] = typer.Option(
-        None, "--als-template", help="Path to Ableton .als template"
-    ),
-    ableton_version: int = typer.Option(
-        12, "--ableton-version", help="Target Ableton Live version (10, 11 or 12)"
-    ),
-) -> None:
-    """Generate an Ableton Live Set from processed outputs (experimental)."""
-    from .features.export_als import run_export_als
-
-    config = _make_config(source_dir, output_dir, als_template=als_template)
-    config.ableton_version = ableton_version
-    config.ensure_output_dirs()
-
-    # Load manifest
-    manifest_path = config.reports_dir / "manifest.json"
-    if not manifest_path.exists():
-        console.print("[red]No manifest found. Run 'suno-to-ableton process' first.[/red]")
-        raise typer.Exit(1)
-
-    import json as json_mod
-    from .models import ProcessingManifest
-
-    with open(manifest_path) as f:
-        data = json_mod.load(f)
-    manifest = ProcessingManifest(**data)
-
-    result, invocation = run_export_als(manifest, config)
-    if result.output_path:
-        console.print(f"\n[green]Exported:[/green] {result.output_path}")
-        console.print(f"  Audio tracks: {result.tracks_created}")
-        console.print(f"  BPM: {result.bpm_set}")
     for w in invocation.warnings:
         console.print(f"[yellow]{w}[/yellow]")
 

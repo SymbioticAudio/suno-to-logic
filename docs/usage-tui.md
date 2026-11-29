@@ -13,7 +13,7 @@ uv sync --extra tui
 ## Launch
 
 ```bash
-uv run suno-to-ableton tui
+uv run suno-to-logic tui
 ```
 
 ![TUI screenshot](assets/tui.png){ width="800" }
@@ -50,7 +50,6 @@ Toggle options with checkboxes. The TUI exposes all the same options as the CLI:
 
 - **Core options** — dry run, verbose, skip existing, force overwrite, stem separation
 - **Advanced features** — stem comparison, grid anchor, section detection, MIDI repair, requantization
-- **ALS export** — generate an Ableton Live Set (template auto-detected)
 
 ### 4. Process
 

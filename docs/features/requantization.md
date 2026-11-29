@@ -29,13 +29,13 @@ The automatic pipeline does basic grid quantization during MIDI cleanup. This fe
 
 ```bash
 # Light requantization
-suno-to-ableton requantize-midi /path/to/my-song --mode light --apply
+suno-to-logic requantize-midi /path/to/my-song --mode light --apply
 
 # Add swing
-suno-to-ableton requantize-midi /path/to/my-song --mode swing --apply
+suno-to-logic requantize-midi /path/to/my-song --mode swing --apply
 
 # During full processing
-suno-to-ableton process /path/to/my-song --requantize-midi --requantize-mode light --apply
+suno-to-logic process /path/to/my-song --requantize-midi --requantize-mode light --apply
 ```
 
 ## What `--apply` does

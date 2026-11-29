@@ -9,9 +9,9 @@ import mido
 import pretty_midi
 from mido.midifiles.midifiles import write_track
 
-from suno_to_ableton.config import SunoPrepConfig
-from suno_to_ableton.models import StemType
-from suno_to_ableton.midi_cleanup import cleanup_midi
+from suno_to_logic.config import SunoPrepConfig
+from suno_to_logic.models import StemType
+from suno_to_logic.midi_cleanup import cleanup_midi
 
 
 def _write_invalid_key_signature_midi(path: Path) -> None:

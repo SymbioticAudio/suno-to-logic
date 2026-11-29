@@ -14,7 +14,6 @@ Automates all the tedious work between exporting from Suno and actually producin
 - **Arrangement detection** — identifies song sections like intro, verse, chorus, and bridge
 - **Stem comparison** — evaluates stem quality and picks the cleanest version when alternatives exist
 - **Key and harmony correction** — detects the key and fixes wrong notes in MIDI
-- **`.als` export** — generates an Ableton Live Set ready to open and produce
 
 ## Quick start
 
@@ -29,14 +28,12 @@ uv sync
 # 4. Export stems from Suno, unzip into a directory
 
 # 5. Process
-uv run suno-to-ableton process ~/suno-exports/my-song --export-als
-
-# 6. Open processed/Song.als in Ableton Live
+uv run suno-to-logic process ~/suno-exports/my-song
 ```
 
 ## Acknowledgments
 
-- [ableton-lom-skill](https://github.com/mikecfisher/ableton-lom-skill) — Ableton Live Object Model API reference used for Remote Script and ALS integration development
+- [suno-to-ableton](https://github.com/steven-ahfu/suno-to-ableton) — the upstream project this is forked from (AGPL-3.0)
 
 ## License
 

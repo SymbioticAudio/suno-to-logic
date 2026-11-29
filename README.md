@@ -1,4 +1,4 @@
-# suno-to-ableton
+# suno-to-logic
 
 ![suno-to-ableton](docs/assets/suno-to-ableton-header.png)
 
@@ -17,7 +17,6 @@ Automates all the tedious work between exporting from Suno and actually producin
 - **Arrangement detection** — identifies song sections like intro, verse, chorus, and bridge
 - **Stem comparison** — evaluates stem quality and picks the cleanest version when alternatives exist
 - **Key and harmony correction** — detects the key and fixes wrong notes in MIDI
-- **`.als` export** — generates an Ableton Live Set ready to open and produce
 
 ## Quick start
 
@@ -74,13 +73,10 @@ my-song/
 
 ```bash
 # Read-only analysis
-uv run suno-to-ableton analyze ~/suno-exports/my-song
+uv run suno-to-logic analyze ~/suno-exports/my-song
 
 # Full processing pipeline
-uv run suno-to-ableton process ~/suno-exports/my-song
-
-# Process + generate Ableton Live Set
-uv run suno-to-ableton process ~/suno-exports/my-song --export-als
+uv run suno-to-logic process ~/suno-exports/my-song
 ```
 
 > See **[CLI Usage](docs/usage-cli.md)** for the complete CLI reference, all flags, workflow examples, and advanced feature usage.
@@ -95,7 +91,6 @@ uv run suno-to-ableton process ~/suno-exports/my-song --export-als
 | &nbsp;&nbsp;[CLI](docs/usage-cli.md) | CLI commands and workflow |
 | &nbsp;&nbsp;[TUI](docs/usage-tui.md) | Interactive terminal interface |
 | &nbsp;&nbsp;[CLI Flags Reference](docs/cli-flags.md) | Complete flag reference |
-| &nbsp;&nbsp;[ALS Export](docs/als-export.md) | Ableton Live Set generation |
 | &nbsp;&nbsp;[Workflow Examples](docs/workflows.md) | Common recipes for different use cases |
 | &nbsp;&nbsp;[Reports & Output](docs/reports.md) | Report formats and output files |
 | **Advanced Features** | |
@@ -114,7 +109,7 @@ See **[Contributing](docs/contributing.md)** for development setup, project stru
 
 ## Acknowledgments
 
-- [ableton-lom-skill](https://github.com/mikecfisher/ableton-lom-skill) — Ableton Live Object Model API reference used for Remote Script and ALS integration development
+- [suno-to-ableton](https://github.com/steven-ahfu/suno-to-ableton) — the upstream project this is forked from (AGPL-3.0)
 
 ## License
 

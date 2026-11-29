@@ -160,7 +160,7 @@ uv sync --extra separation-gpu
 
 ```bash
 # Should print usage info
-uv run suno-to-ableton --help
+uv run suno-to-logic --help
 
 # Check ffmpeg
 ffmpeg -version

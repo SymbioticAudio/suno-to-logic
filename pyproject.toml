@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "suno-to-ableton"
+name = "suno-to-logic"
 version = "0.1.0"
-description = "Suno AI export preprocessor for Ableton Live"
+description = "Suno AI export preprocessor for Logic Pro"
 requires-python = ">=3.11"
 dependencies = [
     "librosa>=0.11.0",
@@ -46,7 +46,7 @@ dev = [
 ]
 
 [project.scripts]
-suno-to-ableton = "suno_to_ableton.cli:app"
+suno-to-logic = "suno_to_logic.cli:app"
 
 [tool.setuptools.packages.find]
-include = ["suno_to_ableton*"]
+include = ["suno_to_logic*"]

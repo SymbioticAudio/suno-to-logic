@@ -167,7 +167,7 @@ def run_pipeline(
             trim_offset = float(min_lead) if min_lead is not None else float(manifest.leading_silence or 0.0)
         except Exception:
             trim_offset = float(manifest.leading_silence or 0.0)
-    # Update manifest with the offset that was actually applied so export_als
+    # Update manifest with the offset that was actually applied so the export
     # and reports reflect the true trim, not the detected downbeat.
     manifest.offset_seconds = trim_offset
     if config.target_sr:
@@ -306,23 +306,6 @@ def run_pipeline(
     _emit(on_progress, "advanced", StepStatus.RUNNING)
     _run_advanced_features(config, manifest, inventory, bpm_result, alignment, on_progress)
     _emit(on_progress, "advanced", StepStatus.DONE)
-
-    # ALS Export (after all processing, before reports)
-    if config.export_als:
-        console.print("\n[bold]ALS Export:[/bold] Generating Ableton Live Set...")
-        try:
-            from .features.export_als import run_export_als
-            als_result, als_invocation = run_export_als(manifest, config)
-            manifest.features_invoked.append(als_invocation)
-            if als_result.output_path:
-                console.print(f"  Exported: {als_result.output_path}")
-                console.print(f"  Tracks: {als_result.tracks_created} audio, BPM: {als_result.bpm_set}")
-            for w in als_invocation.warnings:
-                console.print(f"  [yellow]{w}[/yellow]")
-        except Exception as e:
-            msg = f"ALS export failed: {e}"
-            console.print(f"  [yellow]{msg}[/yellow]")
-            manifest.warnings.append(msg)
 
     # Step 8: Write reports
     _emit(on_progress, "reports", StepStatus.RUNNING)

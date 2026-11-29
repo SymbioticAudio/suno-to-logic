@@ -3,7 +3,7 @@
 from fractions import Fraction
 from pathlib import Path
 
-from suno_to_ableton.config import SunoPrepConfig
+from suno_to_logic.config import SunoPrepConfig
 
 
 class TestSunoPrepConfig:
@@ -17,7 +17,6 @@ class TestSunoPrepConfig:
         assert c.min_note_ms == 40.0
         assert c.separate_missing is False
         assert c.choose_stems is False
-        assert c.export_als is False
 
     def test_resolved_output_dir_relative(self):
         c = SunoPrepConfig(

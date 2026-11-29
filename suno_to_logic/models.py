@@ -1,4 +1,4 @@
-"""Data models for suno-to-ableton."""
+"""Data models for suno-to-logic."""
 
 from __future__ import annotations
 
@@ -247,15 +247,6 @@ class ReseparationResult(BaseModel):
     input_path: Optional[Path] = None
     output_stems: list[Path] = Field(default_factory=list)
     was_forced: bool = False
-
-
-class ALSExportResult(BaseModel):
-    """Result of ALS export feature."""
-    output_path: Optional[Path] = None
-    tracks_created: int = 0
-    midi_tracks_created: int = 0
-    bpm_set: Optional[float] = None
-    template_used: Optional[Path] = None
 
 
 class ProcessingManifest(BaseModel):

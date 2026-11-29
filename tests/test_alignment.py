@@ -1,7 +1,7 @@
 """Tests for alignment computation."""
 
-from suno_to_ableton.alignment import compute_alignment
-from suno_to_ableton.models import BPMResult
+from suno_to_logic.alignment import compute_alignment
+from suno_to_logic.models import BPMResult
 
 
 class TestComputeAlignment:

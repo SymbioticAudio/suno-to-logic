@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from suno_to_ableton.models import (
+from suno_to_logic.models import (
     AlignmentResult,
     BPMResult,
     DiscoveredFile,

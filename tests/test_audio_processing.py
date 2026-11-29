@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from suno_to_ableton.audio_processing import process_audio_file
-from suno_to_ableton.config import SunoPrepConfig
-from suno_to_ableton.models import DiscoveredFile, FileRole, StemType
+from suno_to_logic.audio_processing import process_audio_file
+from suno_to_logic.config import SunoPrepConfig
+from suno_to_logic.models import DiscoveredFile, FileRole, StemType
 
 
 def test_process_audio_file_preserves_source_timing(tmp_path: Path):

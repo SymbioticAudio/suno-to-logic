@@ -1,4 +1,4 @@
-"""Tests for every CLI command in suno_to_ableton.cli.
+"""Tests for every CLI command in suno_to_logic.cli.
 
 Each command is invoked via Typer's CliRunner and verified for:
   - successful exit code (or expected error exit)
@@ -15,9 +15,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-from suno_to_ableton.cli import app
-from suno_to_ableton.models import (
-    ALSExportResult,
+from suno_to_logic.cli import app
+from suno_to_logic.models import (
     AnchorCandidate,
     BPMResult,
     DiscoveredFile,
@@ -164,9 +163,9 @@ def _make_manifest(source_dir: Path) -> ProcessingManifest:
 
 
 class TestAnalyze:
-    @patch("suno_to_ableton.cli.compute_alignment")
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.cli.compute_alignment")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
     def test_analyze_success(
         self, mock_discover, mock_bpm, mock_align, project_dir
     ):
@@ -184,7 +183,7 @@ class TestAnalyze:
         mock_bpm.assert_called_once()
         mock_align.assert_called_once()
 
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.cli.discover_project")
     def test_analyze_no_audio_exits_1(self, mock_discover, project_dir):
         inv = ProjectInventory(source_dir=project_dir)
         inv.warnings.append("No audio files found")
@@ -194,8 +193,8 @@ class TestAnalyze:
         assert result.exit_code == 1
         assert "No audio files found" in result.output
 
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
     def test_analyze_bpm_failure_graceful(
         self, mock_discover, mock_bpm, project_dir
     ):
@@ -206,8 +205,8 @@ class TestAnalyze:
         assert result.exit_code == 0
         assert "BPM detection failed" in result.output
 
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
     def test_analyze_verbose_shows_traceback(
         self, mock_discover, mock_bpm, project_dir
     ):
@@ -225,7 +224,7 @@ class TestAnalyze:
 
 
 class TestProcess:
-    @patch("suno_to_ableton.cli.run_pipeline")
+    @patch("suno_to_logic.cli.run_pipeline")
     def test_process_default(self, mock_pipeline, project_dir):
         mock_pipeline.return_value = _make_manifest(project_dir)
 
@@ -238,7 +237,7 @@ class TestProcess:
         assert config.source_dir == project_dir
         assert config.dry_run is False
 
-    @patch("suno_to_ableton.cli.run_pipeline")
+    @patch("suno_to_logic.cli.run_pipeline")
     def test_process_dry_run(self, mock_pipeline, project_dir):
         mock_pipeline.return_value = _make_manifest(project_dir)
 
@@ -251,7 +250,7 @@ class TestProcess:
         config = mock_pipeline.call_args[0][0]
         assert config.dry_run is True
 
-    @patch("suno_to_ableton.cli.run_pipeline")
+    @patch("suno_to_logic.cli.run_pipeline")
     def test_process_custom_options(self, mock_pipeline, project_dir):
         mock_pipeline.return_value = _make_manifest(project_dir)
 
@@ -276,7 +275,7 @@ class TestProcess:
         assert config.force is True
         assert config.verbose is True
 
-    @patch("suno_to_ableton.cli.run_pipeline")
+    @patch("suno_to_logic.cli.run_pipeline")
     def test_process_advanced_flags(self, mock_pipeline, project_dir):
         mock_pipeline.return_value = _make_manifest(project_dir)
 
@@ -290,7 +289,6 @@ class TestProcess:
             "--requantize-mode", "swing",
             "--reseparate",
             "--apply",
-            "--export-als",
         ])
         assert result.exit_code == 0
 
@@ -303,9 +301,8 @@ class TestProcess:
         assert config.requantize_mode == "swing"
         assert config.reseparate is True
         assert config.apply_features is True
-        assert config.export_als is True
 
-    @patch("suno_to_ableton.cli.run_pipeline")
+    @patch("suno_to_logic.cli.run_pipeline")
     def test_process_separator_option(self, mock_pipeline, project_dir):
         mock_pipeline.return_value = _make_manifest(project_dir)
 
@@ -320,7 +317,7 @@ class TestProcess:
         assert config.separate_missing is True
         assert config.separator == SeparatorBackend.UVR
 
-    @patch("suno_to_ableton.cli.run_pipeline")
+    @patch("suno_to_logic.cli.run_pipeline")
     def test_process_demucs_model_option(self, mock_pipeline, project_dir):
         mock_pipeline.return_value = _make_manifest(project_dir)
 
@@ -341,8 +338,8 @@ class TestProcess:
 
 
 class TestSeparate:
-    @patch("suno_to_ableton.separation.get_backend")
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.separation.get_backend")
+    @patch("suno_to_logic.cli.discover_project")
     def test_separate_success(self, mock_discover, mock_get_backend, project_dir):
         """Separate delegates to backend and prints generated stems."""
         inv = _make_inventory(project_dir)
@@ -363,7 +360,7 @@ class TestSeparate:
         assert "drums.wav" in result.output
         mock_backend.separate.assert_called_once()
 
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.cli.discover_project")
     def test_separate_no_full_mix_exits_1(self, mock_discover, project_dir):
         inv = ProjectInventory(source_dir=project_dir)
         mock_discover.return_value = inv
@@ -372,8 +369,8 @@ class TestSeparate:
         assert result.exit_code == 1
         assert "No full mix" in result.output
 
-    @patch("suno_to_ableton.separation.get_backend")
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.separation.get_backend")
+    @patch("suno_to_logic.cli.discover_project")
     def test_separate_backend_option(self, mock_discover, mock_get_backend, project_dir):
         inv = _make_inventory(project_dir)
         mock_discover.return_value = inv
@@ -435,7 +432,7 @@ class TestReport:
 
 
 class TestChooseStems:
-    @patch("suno_to_ableton.features.choose_stems.run_choose_stems")
+    @patch("suno_to_logic.features.choose_stems.run_choose_stems")
     def test_choose_stems_report(self, mock_run, project_dir):
         mock_run.return_value = (
             StemComparisonResult(),
@@ -454,7 +451,7 @@ class TestChooseStems:
         _, kwargs = mock_run.call_args
         assert kwargs.get("apply", mock_run.call_args[0][1] if len(mock_run.call_args[0]) > 1 else False) is not None
 
-    @patch("suno_to_ableton.features.choose_stems.run_choose_stems")
+    @patch("suno_to_logic.features.choose_stems.run_choose_stems")
     def test_choose_stems_apply(self, mock_run, project_dir):
         mock_run.return_value = (
             StemComparisonResult(applied=True),
@@ -471,7 +468,7 @@ class TestChooseStems:
         assert result.exit_code == 0
         assert "Applied" in result.output
 
-    @patch("suno_to_ableton.features.choose_stems.run_choose_stems")
+    @patch("suno_to_logic.features.choose_stems.run_choose_stems")
     def test_choose_stems_warnings(self, mock_run, project_dir):
         mock_run.return_value = (
             StemComparisonResult(),
@@ -492,9 +489,9 @@ class TestChooseStems:
 
 
 class TestChooseGridAnchor:
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.choose_grid_anchor.run_choose_grid_anchor")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.choose_grid_anchor.run_choose_grid_anchor")
     def test_choose_grid_anchor_success(
         self, mock_run, mock_discover, mock_bpm, project_dir
     ):
@@ -529,9 +526,9 @@ class TestChooseGridAnchor:
         assert "recommended" in result.output
         assert "strong downbeat" in result.output
 
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.choose_grid_anchor.run_choose_grid_anchor")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.choose_grid_anchor.run_choose_grid_anchor")
     def test_choose_grid_anchor_no_candidates(
         self, mock_run, mock_discover, mock_bpm, project_dir
     ):
@@ -558,9 +555,9 @@ class TestChooseGridAnchor:
 
 
 class TestDetectSections:
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.detect_sections.run_detect_sections")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.detect_sections.run_detect_sections")
     def test_detect_sections_success(
         self, mock_run, mock_discover, mock_bpm, project_dir
     ):
@@ -592,8 +589,8 @@ class TestDetectSections:
         assert "verse" in result.output
         assert "spectral_clustering" in result.output
 
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
     def test_detect_sections_no_audio_exits_1(
         self, mock_discover, mock_bpm, project_dir
     ):
@@ -614,8 +611,8 @@ class TestDetectSections:
 
 
 class TestRepairMidi:
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.repair_midi.run_repair_midi")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.repair_midi.run_repair_midi")
     def test_repair_midi_report(self, mock_run, mock_discover, project_dir):
         mock_discover.return_value = _make_inventory(project_dir)
         mock_run.return_value = (
@@ -633,8 +630,8 @@ class TestRepairMidi:
         assert "C major" in result.output
         assert "Notes flagged: 5" in result.output
 
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.repair_midi.run_repair_midi")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.repair_midi.run_repair_midi")
     def test_repair_midi_apply(self, mock_run, mock_discover, project_dir):
         out_path = project_dir / "processed" / "midi" / "Test Song.mid"
         mock_discover.return_value = _make_inventory(project_dir)
@@ -657,7 +654,7 @@ class TestRepairMidi:
         assert "Stacked chords fixed: 1" in result.output
         assert "Output" in result.output
 
-    @patch("suno_to_ableton.cli.discover_project")
+    @patch("suno_to_logic.cli.discover_project")
     def test_repair_midi_no_midi_files(self, mock_discover, project_dir):
         inv = _make_inventory(project_dir)
         inv.midi_files = []
@@ -674,9 +671,9 @@ class TestRepairMidi:
 
 
 class TestRequantizeMidi:
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.requantize_midi.run_requantize_midi")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.requantize_midi.run_requantize_midi")
     def test_requantize_report(
         self, mock_run, mock_discover, mock_bpm, project_dir
     ):
@@ -699,9 +696,9 @@ class TestRequantizeMidi:
         assert "Max shift: 15.3ms" in result.output
         assert "Avg shift: 5.2ms" in result.output
 
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.requantize_midi.run_requantize_midi")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.requantize_midi.run_requantize_midi")
     def test_requantize_apply(
         self, mock_run, mock_discover, mock_bpm, project_dir
     ):
@@ -724,9 +721,9 @@ class TestRequantizeMidi:
         assert result.exit_code == 0
         assert "Output" in result.output
 
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.requantize_midi.run_requantize_midi")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.requantize_midi.run_requantize_midi")
     def test_requantize_mode_option(
         self, mock_run, mock_discover, mock_bpm, project_dir
     ):
@@ -743,9 +740,9 @@ class TestRequantizeMidi:
         assert result.exit_code == 0
         assert "mode=triplet" in result.output
 
-    @patch("suno_to_ableton.cli.analyze_bpm_from_inventory")
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.requantize_midi.run_requantize_midi")
+    @patch("suno_to_logic.cli.analyze_bpm_from_inventory")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.requantize_midi.run_requantize_midi")
     def test_requantize_warnings(
         self, mock_run, mock_discover, mock_bpm, project_dir
     ):
@@ -772,8 +769,8 @@ class TestRequantizeMidi:
 
 
 class TestReseparate:
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.reseparate.run_reseparate")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.reseparate.run_reseparate")
     def test_reseparate_success(self, mock_run, mock_discover, project_dir):
         mock_discover.return_value = _make_inventory(project_dir)
         mock_run.return_value = (
@@ -793,8 +790,8 @@ class TestReseparate:
         assert "Generated 4 stems" in result.output
         assert "drums.wav" in result.output
 
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.reseparate.run_reseparate")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.reseparate.run_reseparate")
     def test_reseparate_target_option(
         self, mock_run, mock_discover, project_dir
     ):
@@ -813,8 +810,8 @@ class TestReseparate:
         call_kwargs = mock_run.call_args
         assert call_kwargs[1].get("target", call_kwargs[0][2] if len(call_kwargs[0]) > 2 else "full_mix") is not None
 
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.reseparate.run_reseparate")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.reseparate.run_reseparate")
     def test_reseparate_force_flag(
         self, mock_run, mock_discover, project_dir
     ):
@@ -829,8 +826,8 @@ class TestReseparate:
         ])
         assert result.exit_code == 0
 
-    @patch("suno_to_ableton.cli.discover_project")
-    @patch("suno_to_ableton.features.reseparate.run_reseparate")
+    @patch("suno_to_logic.cli.discover_project")
+    @patch("suno_to_logic.features.reseparate.run_reseparate")
     def test_reseparate_warnings(
         self, mock_run, mock_discover, project_dir
     ):
@@ -849,90 +846,12 @@ class TestReseparate:
 
 
 # ===================================================================
-# export-als
-# ===================================================================
-
-
-class TestExportAls:
-    def test_export_als_no_manifest_exits_1(self, project_dir):
-        result = runner.invoke(app, ["export-als", str(project_dir)])
-        assert result.exit_code == 1
-        assert "No manifest found" in result.output
-
-    @patch("suno_to_ableton.features.export_als.run_export_als")
-    def test_export_als_success(self, mock_run, project_dir):
-        # Write a manifest file so the command can load it
-        manifest = _make_manifest(project_dir)
-        manifest_path = project_dir / "processed" / "reports" / "manifest.json"
-        manifest_path.write_text(manifest.model_dump_json())
-
-        als_path = project_dir / "processed" / "Test Song.als"
-        mock_run.return_value = (
-            ALSExportResult(
-                output_path=als_path,
-                tracks_created=3,
-                bpm_set=120.0,
-            ),
-            FeatureInvocation(feature="export_als"),
-        )
-
-        result = runner.invoke(app, ["export-als", str(project_dir)])
-        assert result.exit_code == 0
-        assert "Exported" in result.output
-        assert "Audio tracks: 3" in result.output
-        assert "BPM: 120.0" in result.output
-
-    @patch("suno_to_ableton.features.export_als.run_export_als")
-    def test_export_als_template_option(self, mock_run, project_dir):
-        manifest = _make_manifest(project_dir)
-        manifest_path = project_dir / "processed" / "reports" / "manifest.json"
-        manifest_path.write_text(manifest.model_dump_json())
-
-        template = project_dir / "my_template.als"
-        template.touch()
-
-        mock_run.return_value = (
-            ALSExportResult(
-                output_path=project_dir / "processed" / "Test Song.als",
-                tracks_created=1,
-                bpm_set=120.0,
-                template_used=template,
-            ),
-            FeatureInvocation(feature="export_als"),
-        )
-
-        result = runner.invoke(app, [
-            "export-als", str(project_dir),
-            "--als-template", str(template),
-        ])
-        assert result.exit_code == 0
-
-    @patch("suno_to_ableton.features.export_als.run_export_als")
-    def test_export_als_warnings(self, mock_run, project_dir):
-        manifest = _make_manifest(project_dir)
-        manifest_path = project_dir / "processed" / "reports" / "manifest.json"
-        manifest_path.write_text(manifest.model_dump_json())
-
-        mock_run.return_value = (
-            ALSExportResult(),
-            FeatureInvocation(
-                feature="export_als",
-                warnings=["Template not found, using default"],
-            ),
-        )
-
-        result = runner.invoke(app, ["export-als", str(project_dir)])
-        assert result.exit_code == 0
-        assert "Template not found" in result.output
-
-
-# ===================================================================
 # tui
 # ===================================================================
 
 
 class TestTui:
-    @patch("suno_to_ableton.tui.run_tui")
+    @patch("suno_to_logic.tui.run_tui")
     def test_tui_launches(self, mock_run_tui):
         result = runner.invoke(app, ["tui"])
         assert result.exit_code == 0
@@ -950,7 +869,7 @@ class TestHelpAndNoArgs:
         # no_args_is_help=True causes Typer to exit with code 0 and show help
         # (Typer/Click may use exit code 0 or 2 depending on version)
         assert result.exit_code in (0, 2)
-        assert "Usage" in result.output or "suno-to-ableton" in result.output.lower()
+        assert "Usage" in result.output or "suno-to-logic" in result.output.lower()
 
     def test_help_flag(self):
         result = runner.invoke(app, ["--help"])
@@ -1007,11 +926,6 @@ class TestHelpAndNoArgs:
         result = runner.invoke(app, ["reseparate", "--help"])
         assert result.exit_code == 0
         assert "--target" in result.output
-
-    def test_export_als_help(self):
-        result = runner.invoke(app, ["export-als", "--help"])
-        assert result.exit_code == 0
-        assert "--als-template" in result.output
 
     def test_tui_help(self):
         result = runner.invoke(app, ["tui", "--help"])

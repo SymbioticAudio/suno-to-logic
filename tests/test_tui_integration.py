@@ -7,13 +7,13 @@ from unittest.mock import patch
 
 import pytest
 
-from suno_to_ableton.config import SunoPrepConfig
-from suno_to_ableton.models import (
+from suno_to_logic.config import SunoPrepConfig
+from suno_to_logic.models import (
     ProcessedFile,
     ProcessingManifest,
     StemType,
 )
-from suno_to_ableton.tui import SunoPrepTUI
+from suno_to_logic.tui import SunoPrepTUI
 
 
 @pytest.fixture()
@@ -104,7 +104,7 @@ async def test_tui_full_walkthrough(project_dir: Path):
 
     def mock_run_pipeline(config: SunoPrepConfig, on_progress=None):
         """Simulate pipeline execution with progress callbacks."""
-        from suno_to_ableton.progress import StepStatus
+        from suno_to_logic.progress import StepStatus
 
         steps = [
             ("discovery", StepStatus.DONE, "4 audio, 1 MIDI"),
@@ -124,15 +124,15 @@ async def test_tui_full_walkthrough(project_dir: Path):
 
     with (
         patch(
-            "suno_to_ableton.discovery._probe_audio",
+            "suno_to_logic.discovery._probe_audio",
             return_value=AUDIO_META,
         ),
         patch(
-            "suno_to_ableton.pipeline.run_pipeline",
+            "suno_to_logic.pipeline.run_pipeline",
             side_effect=mock_run_pipeline,
         ),
         patch(
-            "suno_to_ableton.pipeline.write_manifest",
+            "suno_to_logic.pipeline.write_manifest",
             return_value=project_dir / "processed" / "reports" / "manifest.json",
         ),
     ):
@@ -160,7 +160,7 @@ async def test_tui_full_walkthrough(project_dir: Path):
             await pilot.pause(1.0)
 
             # We should now be on the ProcessingScreen
-            from suno_to_ableton.tui import ProcessingScreen
+            from suno_to_logic.tui import ProcessingScreen
             proc_screen = app.screen
             assert isinstance(proc_screen, ProcessingScreen), (
                 f"Expected ProcessingScreen, got {type(proc_screen).__name__}"
@@ -191,7 +191,7 @@ async def test_tui_scan_populates_inventory(project_dir: Path):
     """Verify that scanning a project populates the inventory table correctly."""
 
     with patch(
-        "suno_to_ableton.discovery._probe_audio",
+        "suno_to_logic.discovery._probe_audio",
         return_value=AUDIO_META,
     ):
         app = SunoPrepTUI()
@@ -238,7 +238,7 @@ async def test_tui_find_projects(project_dir: Path):
     """Find Projects should discover the test project in a parent directory."""
 
     with patch(
-        "suno_to_ableton.discovery._probe_audio",
+        "suno_to_logic.discovery._probe_audio",
         return_value=AUDIO_META,
     ):
         app = SunoPrepTUI()
@@ -261,7 +261,7 @@ async def test_tui_keyboard_shortcuts(project_dir: Path):
     """F5 should trigger scan, same as clicking the Scan button."""
 
     with patch(
-        "suno_to_ableton.discovery._probe_audio",
+        "suno_to_logic.discovery._probe_audio",
         return_value=AUDIO_META,
     ):
         app = SunoPrepTUI()
@@ -283,7 +283,7 @@ async def test_tui_config_builds_correctly(project_dir: Path):
     """Verify _build_config gathers all widget values into SunoPrepConfig."""
 
     with patch(
-        "suno_to_ableton.discovery._probe_audio",
+        "suno_to_logic.discovery._probe_audio",
         return_value=AUDIO_META,
     ):
         app = SunoPrepTUI()
@@ -316,7 +316,7 @@ async def test_processing_screen_handles_error(project_dir: Path):
     """Pipeline errors should be caught and displayed, not crash the TUI."""
 
     def mock_run_pipeline_error(config, on_progress=None):
-        from suno_to_ableton.progress import StepStatus
+        from suno_to_logic.progress import StepStatus
 
         if on_progress:
             on_progress("discovery", StepStatus.RUNNING, "")
@@ -324,11 +324,11 @@ async def test_processing_screen_handles_error(project_dir: Path):
 
     with (
         patch(
-            "suno_to_ableton.discovery._probe_audio",
+            "suno_to_logic.discovery._probe_audio",
             return_value=AUDIO_META,
         ),
         patch(
-            "suno_to_ableton.pipeline.run_pipeline",
+            "suno_to_logic.pipeline.run_pipeline",
             side_effect=mock_run_pipeline_error,
         ),
     ):
@@ -345,7 +345,7 @@ async def test_processing_screen_handles_error(project_dir: Path):
             await pilot.pause(1.5)
 
             # Should still be on ProcessingScreen (not crashed)
-            from suno_to_ableton.tui import ProcessingScreen
+            from suno_to_logic.tui import ProcessingScreen
 
             proc_screen = app.screen
             assert isinstance(proc_screen, ProcessingScreen)
@@ -365,7 +365,7 @@ async def test_processing_screen_updates_step_rows(project_dir: Path):
     manifest = _make_manifest(project_dir)
 
     def mock_run_pipeline(config: SunoPrepConfig, on_progress=None):
-        from suno_to_ableton.progress import StepStatus
+        from suno_to_logic.progress import StepStatus
 
         if on_progress:
             on_progress("discovery", StepStatus.RUNNING, "Scanning")
@@ -374,11 +374,11 @@ async def test_processing_screen_updates_step_rows(project_dir: Path):
 
     with (
         patch(
-            "suno_to_ableton.discovery._probe_audio",
+            "suno_to_logic.discovery._probe_audio",
             return_value=AUDIO_META,
         ),
         patch(
-            "suno_to_ableton.pipeline.run_pipeline",
+            "suno_to_logic.pipeline.run_pipeline",
             side_effect=mock_run_pipeline,
         ),
     ):
@@ -393,7 +393,7 @@ async def test_processing_screen_updates_step_rows(project_dir: Path):
             await pilot.click("#process")
             await pilot.pause(0.8)
 
-            from suno_to_ableton.tui import ProcessingScreen
+            from suno_to_logic.tui import ProcessingScreen
 
             proc_screen = app.screen
             assert isinstance(proc_screen, ProcessingScreen)

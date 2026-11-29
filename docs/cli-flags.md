@@ -31,13 +31,3 @@ None of these run unless you explicitly pass the flag. Use them when the automat
 | `--requantize-mode` | Requantize mode: `strict`, `light`, `swing`, `triplet` | [MIDI Requantization](features/requantization.md) |
 | `--reseparate` | Re-run AI stem separation on the full mix or a specific stem | [Separation Strategy](features/separation-strategy.md) |
 | `--apply` | Write advanced feature changes to output files (without this, features only print analysis) | — |
-
-## Export
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--export-als` | off | Generate Ableton Live Set from processed output |
-| `--als-template` | auto | Path to custom `.als` template (auto-detected if not set) |
-| `--ableton-version` | 12 | Target Ableton Live version (`10`, `11`, or `12`) |
-
-See [ALS Export](als-export.md) for details on how the export works.
