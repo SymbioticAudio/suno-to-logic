@@ -218,6 +218,31 @@ def test_removes_partial_bundle_on_failure(tmp_path, monkeypatch):
     assert not out.exists()
 
 
+def _wav_format_tag(path: Path) -> int:
+    """The fmt chunk's wFormatTag, read from the raw RIFF bytes (1 = PCM)."""
+    import struct
+
+    data = path.read_bytes()
+    assert data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+    pos = 12
+    while pos + 8 <= len(data):
+        chunk_id, size = data[pos:pos + 4], struct.unpack("<I", data[pos + 4:pos + 8])[0]
+        if chunk_id == b"fmt ":
+            return struct.unpack("<H", data[pos + 8:pos + 10])[0]
+        pos += 8 + size + (size & 1)
+    raise AssertionError("no fmt chunk")
+
+
+def test_to_pcm24_resample_writes_plain_pcm(tmp_path):
+    # Stdlib `wave` before 3.12 can't read WAVE_FORMAT_EXTENSIBLE (0xFFFE).
+    src = tmp_path / "a44.wav"
+    sf.write(src, np.zeros((4410, 2), dtype=np.float32), 44100, subtype="FLOAT")
+    out = to_pcm24(src, tmp_path / "out.wav", SR)
+    assert _wav_format_tag(out) == 1
+    info = sf.info(out)
+    assert (info.samplerate, info.subtype, info.channels) == (SR, "PCM_24", 2)
+
+
 def test_to_pcm24_without_ffmpeg(tmp_path, monkeypatch):
     src = tmp_path / "a44.wav"
     sf.write(src, np.zeros((441, 2), dtype=np.float32), 44100, subtype="FLOAT")

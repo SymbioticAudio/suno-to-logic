@@ -69,19 +69,29 @@ class SessionSpec:
 
 
 def to_pcm24(src: Path, dst: Path, sample_rate: int) -> Path:
-    """Write `src` as a 24-bit PCM WAV at `sample_rate` (logicx reads PCM only)."""
-    if sf.info(src).samplerate != sample_rate:
-        if shutil.which("ffmpeg") is None:
-            raise RuntimeError("ffmpeg not found on PATH — required to resample audio")
+    """Write `src` as a 24-bit PCM WAV at `sample_rate` (logicx reads PCM only).
+
+    Resampling goes through ffmpeg into a temporary float file; the final file is
+    always written by soundfile, which emits a plain PCM fmt chunk (format tag 1)
+    rather than ffmpeg's WAVE_FORMAT_EXTENSIBLE, which stdlib `wave` can't read
+    before Python 3.12.
+    """
+    if sf.info(src).samplerate == sample_rate:
+        data, sr = sf.read(src, always_2d=True)
+        sf.write(dst, data, sr, subtype="PCM_24")
+        return dst
+    if shutil.which("ffmpeg") is None:
+        raise RuntimeError("ffmpeg not found on PATH — required to resample audio")
+    with tempfile.TemporaryDirectory(prefix="suno-to-logic-rs-") as tmp:
+        resampled = Path(tmp) / "resampled.wav"
         proc = subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
-             "-ar", str(sample_rate), "-c:a", "pcm_s24le", str(dst)],
+             "-ar", str(sample_rate), "-c:a", "pcm_f32le", str(resampled)],
             capture_output=True, text=True,
         )
         if proc.returncode != 0:
             raise RuntimeError(f"ffmpeg resample failed: {proc.stderr.strip()}")
-        return dst
-    data, sr = sf.read(src, always_2d=True)
+        data, sr = sf.read(resampled, always_2d=True)
     sf.write(dst, data, sr, subtype="PCM_24")
     return dst
 
