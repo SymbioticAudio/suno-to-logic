@@ -196,12 +196,14 @@ def run_pipeline(
         TextColumn("[progress.description]{task.description}"),
         console=_console,
     ) as progress:
+        reserved_audio_outputs: set[Path] = set()
         for file in all_audio_files:
             _emit(on_progress, "audio", StepStatus.RUNNING, file.path.name)
             task = progress.add_task(f"Processing {file.path.name}...", total=None)
             try:
                 output_path, steps = process_audio_file(
-                    file, config.stems_dir, offset, config
+                    file, config.stems_dir, offset, config,
+                    reserved_outputs=reserved_audio_outputs,
                 )
                 manifest.stems.append(
                     ProcessedFile(

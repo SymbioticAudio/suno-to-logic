@@ -190,3 +190,30 @@ def test_process_dry_run_export_reports_plan(song_dir, mock_bpm):
     assert result.exit_code == 0, result.output
     assert f"Would export {BUNDLE}" in result.output
     assert not (song_dir / "processed").exists()
+
+
+@pytest.mark.parametrize(
+    "names, stem_value",
+    [
+        (("Song (Choir)", "Song (Whistle)"), "other"),
+        (("Song (Vocals)", "Song (Lead Vocals)"), "vocals"),
+    ],
+)
+def test_unnumbered_stems_never_share_an_output(tmp_path, mock_bpm, names, stem_value):
+    src = tmp_path / "export"
+    src.mkdir()
+    for name, freq in zip(names, (220.0, 660.0)):
+        _wav(src / f"{name}.wav", 48000, freq=freq)
+
+    manifest = run_pipeline(SunoPrepConfig(source_dir=src, align_mode="downbeat"))
+
+    stems = [s for s in manifest.stems if s.stem_type.value == stem_value]
+    assert len(stems) == 2
+    paths = [s.output_path for s in stems]
+    assert len(set(paths)) == 2
+    assert paths[0].name == f"00_{stem_value}.wav"
+    assert paths[1].name == f"00_{stem_value}_2.wav"
+    a, _ = sf.read(paths[0])
+    b, _ = sf.read(paths[1])
+    n = min(len(a), len(b))
+    assert not np.allclose(a[:n], b[:n], atol=1e-3)

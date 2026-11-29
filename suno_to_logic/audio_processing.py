@@ -127,6 +127,7 @@ def process_audio_file(
     offset_seconds: float,
     config: SunoPrepConfig,
     index: int | None = None,
+    reserved_outputs: set[Path] | None = None,
 ) -> tuple[Path, list[str]]:
     """Full audio processing pipeline for a single file.
 
@@ -137,6 +138,14 @@ def process_audio_file(
     """
     output_name = generate_output_filename(file, index)
     final_output = output_dir / output_name
+    if reserved_outputs is not None:
+        # Unnumbered stems of one type share NN_<type>.wav; suffix later ones
+        # (_2, _3, ...) so they never overwrite each other.
+        base, n = final_output.stem, 2
+        while final_output in reserved_outputs:
+            final_output = output_dir / f"{base}_{n}.wav"
+            n += 1
+        reserved_outputs.add(final_output)
     steps = []
 
     if config.skip_existing and final_output.exists() and not config.force:
