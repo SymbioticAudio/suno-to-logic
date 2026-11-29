@@ -249,6 +249,17 @@ class ReseparationResult(BaseModel):
     was_forced: bool = False
 
 
+class LogicExportResult(BaseModel):
+    """Result of export-logic feature."""
+    output_path: Optional[Path] = None
+    format: str = "logicx"
+    audio_tracks: int = 0
+    midi_tracks: int = 0
+    markers: int = 0
+    bpm_set: Optional[float] = None
+    downbeat_bar: int = 1
+
+
 class ProcessingManifest(BaseModel):
     song_title: str = ""
     bpm: Optional[float] = None

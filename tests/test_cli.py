@@ -945,3 +945,43 @@ def test_logic_smoke_cli(tmp_path: Path):
     assert len(model["audio_regions"]) == 1
     (midi,) = [r for r in model["midi_regions"] if r["notes"]]
     assert [n[0] for n in midi["notes"]] == [i * 960 for i in range(16)]
+
+
+def test_cli_export_logic(tmp_path: Path):
+    from suno_to_logic.features.export_logicx import read_back
+    from tests.test_export_logicx import BUNDLE_NAME, make_processed_song
+
+    _manifest, config = make_processed_song(tmp_path)
+    result = runner.invoke(app, ["export-logic", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    bundle = config.resolved_output_dir / BUNDLE_NAME
+    assert bundle.is_dir()
+    assert read_back(bundle)["markers"] == [(0, "Intro"), (15360, "Verse")]
+
+
+def test_cli_export_logic_without_manifest_exits_1(tmp_path: Path):
+    result = runner.invoke(app, ["export-logic", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "No manifest" in result.output
+
+
+@patch("suno_to_logic.cli.run_pipeline")
+def test_process_export_logic_flags(mock_pipeline, tmp_path: Path):
+    result = runner.invoke(
+        app, ["process", str(tmp_path), "--export-logic", "--format", "aaf", "--alac", "--force"]
+    )
+    assert result.exit_code == 0, result.output
+    config = mock_pipeline.call_args[0][0]
+    assert (config.export_logic, config.export_format, config.lossless, config.force) == (
+        True, "aaf", True, True
+    )
+
+
+@patch("suno_to_logic.cli.run_pipeline")
+def test_process_does_not_export_by_default(mock_pipeline, tmp_path: Path):
+    result = runner.invoke(app, ["process", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    config = mock_pipeline.call_args[0][0]
+    assert config.export_logic is False
+    assert config.export_format == "logicx"
+    assert config.lossless is False

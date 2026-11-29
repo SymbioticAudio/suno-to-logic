@@ -54,6 +54,11 @@ class SunoPrepConfig(BaseModel):
     detect_downbeat: bool = True  # vote across bar phases using onset energy to find true beat 1
     per_beat_warp_markers: bool = True  # write a warp marker per detected beat (resilient to BPM error / tempo drift)
 
+    # Logic Pro export (off by default)
+    export_logic: bool = False
+    export_format: str = "logicx"  # logicx|aaf
+    lossless: bool = False  # pack .logicx audio as ALAC .caf
+
     @property
     def resolved_output_dir(self) -> Path:
         if self.output_dir.is_absolute():

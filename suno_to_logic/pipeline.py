@@ -307,6 +307,26 @@ def run_pipeline(
     _run_advanced_features(config, manifest, inventory, bpm_result, alignment, on_progress)
     _emit(on_progress, "advanced", StepStatus.DONE)
 
+    # Logic Pro export (after all processing, before reports)
+    if config.export_logic:
+        console.print("\n[bold]Logic Export:[/bold] Generating Logic Pro project...")
+        try:
+            from .features.export_logicx import run_export_logic
+            logic_result, logic_invocation = run_export_logic(manifest, config)
+            manifest.features_invoked.append(logic_invocation)
+            if logic_result.output_path:
+                console.print(f"  Exported: {logic_result.output_path}")
+                console.print(
+                    f"  Tracks: {logic_result.audio_tracks} audio, "
+                    f"{logic_result.midi_tracks} MIDI, BPM: {logic_result.bpm_set}"
+                )
+            for w in logic_invocation.warnings:
+                console.print(f"  [yellow]{w}[/yellow]")
+        except Exception as e:
+            msg = f"Logic export failed: {e}"
+            console.print(f"  [yellow]{msg}[/yellow]")
+            manifest.warnings.append(msg)
+
     # Step 8: Write reports
     _emit(on_progress, "reports", StepStatus.RUNNING)
     if not config.dry_run:

@@ -12,7 +12,7 @@ from .alignment import compute_alignment
 from .bpm_detection import analyze_bpm_from_inventory
 from .config import SunoPrepConfig
 from .discovery import discover_project
-from .models import SeparatorBackend
+from .models import ProcessingManifest, SeparatorBackend
 from .pipeline import run_pipeline
 from .reporting import (
     console,
@@ -139,6 +139,15 @@ def process(
     per_beat_warp_markers: bool = typer.Option(
         True, "--per-beat-warp/--no-per-beat-warp", help="Write a warp marker per detected beat (resilient to BPM error and tempo drift)"
     ),
+    export_logic: bool = typer.Option(
+        False, "--export-logic", help="Export a Logic Pro project after processing"
+    ),
+    export_format: str = typer.Option(
+        "logicx", "--format", help="Logic export format: logicx or aaf"
+    ),
+    alac: bool = typer.Option(
+        False, "--alac", help="Pack .logicx audio as lossless ALAC instead of WAV"
+    ),
 ) -> None:
     """Run the full preprocessing pipeline."""
     config = SunoPrepConfig(
@@ -169,6 +178,9 @@ def process(
         beat_offset=beat_offset,
         detect_downbeat=detect_downbeat,
         per_beat_warp_markers=per_beat_warp_markers,
+        export_logic=export_logic,
+        export_format=export_format,
+        lossless=alac,
     )
 
     console.print(f"[bold]Processing:[/bold] {config.source_dir}")
@@ -247,6 +259,46 @@ def report(
 
     console.print(f"\n[bold]Manifest:[/bold] {manifest_path}\n")
     console.print_json(json.dumps(data, indent=2))
+
+
+@app.command(name="export-logic")
+def export_logic_cmd(
+    source_dir: Path = typer.Argument(
+        ".", help="Directory containing processed output"
+    ),
+    output_dir: Path = typer.Option(
+        "processed", "--output-dir", "-o", help="Output directory"
+    ),
+    export_format: str = typer.Option(
+        "logicx", "--format", help="Export format: logicx or aaf"
+    ),
+    alac: bool = typer.Option(
+        False, "--alac", help="Pack .logicx audio as lossless ALAC instead of WAV"
+    ),
+    force: bool = typer.Option(False, "--force", help="Overwrite an existing export"),
+) -> None:
+    """Export an already-processed song to a Logic Pro project."""
+    from .features.export_logicx import run_export_logic
+
+    config = _make_config(
+        source_dir, output_dir,
+        export_logic=True, export_format=export_format, lossless=alac, force=force,
+    )
+    manifest_path = config.reports_dir / "manifest.json"
+    if not manifest_path.exists():
+        console.print(f"[red]No manifest found at {manifest_path}[/red]")
+        console.print("Run 'suno-to-logic process' first to generate a manifest.")
+        raise typer.Exit(1)
+
+    manifest = ProcessingManifest.model_validate_json(manifest_path.read_text())
+    result, invocation = run_export_logic(manifest, config)
+    for w in invocation.warnings:
+        console.print(f"[yellow]{w}[/yellow]")
+    if not result.output_path:
+        raise typer.Exit(1)
+    console.print(f"[green]Wrote[/green] {result.output_path}")
+    if invocation.recommendation:
+        console.print(invocation.recommendation)
 
 
 # --- Advanced standalone commands ---

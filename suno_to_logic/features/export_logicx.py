@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import plistlib
 import shutil
 import subprocess
@@ -15,7 +16,27 @@ import pretty_midi
 import soundfile as sf
 from logicx import ProjectData
 
-from ..logic_timeline import BAR_TICKS, PPQ, seconds_to_ticks
+from ..config import SunoPrepConfig
+from ..logic_timeline import (
+    BAR_TICKS,
+    PPQ,
+    audio_track_name,
+    compute_placement,
+    midi_track_name,
+    order_stems,
+    output_bundle_name,
+    section_markers,
+    seconds_to_ticks,
+    select_midi_variant,
+)
+from ..models import (
+    FeatureInvocation,
+    LogicExportResult,
+    ProcessingManifest,
+    Section,
+    SectionDetectionResult,
+)
+from ..reporting import write_json_report
 
 Note = tuple[int, int, int, int]  # (tick, pitch, velocity, length) @ 960 PPQ
 
@@ -172,3 +193,134 @@ def build_smoke(out_dir: Path) -> Path:
             markers=[(0, "Start"), (2 * BAR_TICKS, "Bar 3")],
         )
         return build_logicx(spec, out_dir / SMOKE_BUNDLE_NAME)
+
+
+# --- Processed song -> Logic project ---
+
+DEFAULT_SAMPLE_RATE = 48000
+
+
+def load_sections(config: SunoPrepConfig) -> list[Section]:
+    """Sections from `reports/sections.json` (written by detect-sections), else none."""
+    path = config.reports_dir / "sections.json"
+    if not path.exists():
+        return []
+    return SectionDetectionResult.model_validate_json(path.read_text()).sections
+
+
+def _export_sample_rate(manifest: ProcessingManifest) -> int:
+    if manifest.target_sr in SUPPORTED_SAMPLE_RATES:
+        return manifest.target_sr
+    return DEFAULT_SAMPLE_RATE
+
+
+def build_session_spec(
+    manifest: ProcessingManifest, config: SunoPrepConfig, sections: list[Section]
+) -> SessionSpec:
+    if manifest.bpm is None:
+        raise ValueError("no BPM in manifest; cannot place regions on the bar grid")
+    bpm = manifest.bpm
+    offset = manifest.offset_seconds or 0.0
+    placement = compute_placement(manifest.downbeat_time, offset, bpm)
+    tick = placement.region_tick
+
+    # Generated stems only fill stem types the originals don't already cover.
+    files = list(manifest.stems)
+    present = {f.stem_type for f in files}
+    for g in manifest.generated_stems:
+        if g.stem_type not in present:
+            files.append(g)
+            present.add(g.stem_type)
+
+    return SessionSpec(
+        bpm=bpm,
+        sample_rate=_export_sample_rate(manifest),
+        audio=[
+            AudioTrackSpec(name=audio_track_name(f.stem_type), wav=f.output_path, tick=tick)
+            for f in order_stems(files)
+        ],
+        midi=[
+            MidiTrackSpec(
+                name=midi_track_name(f.stem_type),
+                notes=midi_notes_from_file(select_midi_variant(f.output_path), bpm, tick),
+                tick=tick,
+            )
+            for f in manifest.midi_files
+        ],
+        markers=section_markers(sections, offset, placement, bpm),
+    )
+
+
+def _clear_existing_bundle(bundle: Path, config: SunoPrepConfig) -> None:
+    """Make way for `bundle`: refuse without --force, and only ever delete our own bundles."""
+    if not (bundle.exists() or bundle.is_symlink()):
+        return
+    if not config.force:
+        raise FileExistsError(f"{bundle} already exists; pass --force to overwrite it")
+    out_root = config.resolved_output_dir.resolve()
+    resolved = bundle.resolve()
+    if (
+        bundle.is_symlink()
+        or not bundle.is_dir()
+        or not resolved.name.endswith(".logicx")
+        or not resolved.is_relative_to(out_root)
+    ):
+        raise FileExistsError(
+            f"refusing to remove {bundle}: not a .logicx bundle inside {out_root}"
+        )
+    shutil.rmtree(bundle)
+
+
+def run_export_logic(
+    manifest: ProcessingManifest,
+    config: SunoPrepConfig,
+) -> tuple[LogicExportResult, FeatureInvocation]:
+    """Entry point for export-logic feature."""
+    invocation = FeatureInvocation(feature="export_logic", mode="apply")
+
+    try:
+        if config.export_format == "aaf":
+            raise NotImplementedError("AAF export not implemented yet; use --format logicx")
+        if config.export_format != "logicx":
+            raise ValueError(f"unknown export format {config.export_format!r}")
+        if manifest.target_sr not in SUPPORTED_SAMPLE_RATES:
+            invocation.warnings.append(
+                f"target sample rate {manifest.target_sr} is not supported by Logic export; "
+                f"resampling to {DEFAULT_SAMPLE_RATE}"
+            )
+
+        spec = build_session_spec(manifest, config, load_sections(config))  # raises on no BPM
+        placement = compute_placement(
+            manifest.downbeat_time, manifest.offset_seconds or 0.0, manifest.bpm
+        )
+        bundle = config.resolved_output_dir / output_bundle_name(manifest.song_title, ".logicx")
+        result = LogicExportResult(
+            format="logicx",
+            audio_tracks=len(spec.audio),
+            midi_tracks=len(spec.midi),
+            markers=len(spec.markers),
+            bpm_set=spec.bpm,
+            downbeat_bar=placement.downbeat_bar,
+        )
+
+        if config.dry_run:
+            invocation.recommendation = f"Would export {bundle.name} (dry run)"
+            return result, invocation
+
+        _clear_existing_bundle(bundle, config)
+        result.output_path = build_logicx(spec, bundle, lossless=config.lossless)
+        invocation.output_files.append(result.output_path)
+
+        write_json_report(json.loads(result.model_dump_json()), "logic_export.json", config)
+        invocation.output_files.append(config.reports_dir / "logic_export.json")
+
+        invocation.recommendation = (
+            f"Exported {result.audio_tracks} audio + {result.midi_tracks} MIDI tracks, "
+            f"BPM={result.bpm_set}, downbeat at bar {result.downbeat_bar} "
+            f"-> {result.output_path.name}"
+        )
+    except Exception as e:
+        invocation.warnings.append(f"export-logic failed: {e}")
+        result = LogicExportResult(format=config.export_format)
+
+    return result, invocation

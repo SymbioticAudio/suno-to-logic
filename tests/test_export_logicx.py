@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import plistlib
 from pathlib import Path
 
@@ -12,15 +13,21 @@ import soundfile as sf
 
 from logicx import ProjectData
 
+from suno_to_logic.config import SunoPrepConfig
 from suno_to_logic.features.export_logicx import (
     AudioTrackSpec,
     MidiTrackSpec,
     SessionSpec,
     build_logicx,
+    build_session_spec,
+    load_sections,
     midi_notes_from_file,
     read_back,
+    run_export_logic,
     to_pcm24,
 )
+from suno_to_logic.models import ProcessedFile, ProcessingManifest, StemType
+from suno_to_logic.reporting import write_manifest
 
 SR = 48000
 
@@ -217,3 +224,188 @@ def test_to_pcm24_without_ffmpeg(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     with pytest.raises(RuntimeError, match="ffmpeg not found on PATH"):
         to_pcm24(src, tmp_path / "out.wav", SR)
+
+
+# --- Manifest -> session spec -> bundle (Task 5) ---
+
+SONG_TITLE = "My Song"
+BUNDLE_NAME = f"{SONG_TITLE}.logicx"
+
+
+def _write_midi(path: Path, notes: list[tuple[int, float, float]]) -> Path:
+    pm = pretty_midi.PrettyMIDI(initial_tempo=120)
+    inst = pretty_midi.Instrument(program=33)
+    for pitch, start, end in notes:
+        inst.notes.append(pretty_midi.Note(velocity=100, pitch=pitch, start=start, end=end))
+    pm.instruments.append(inst)
+    pm.write(str(path))
+    return path
+
+
+def make_processed_song(root: Path) -> tuple[ProcessingManifest, SunoPrepConfig]:
+    """A processed song dir: 3 stems + full mix + generated stems, MIDI, sections."""
+    config = SunoPrepConfig(source_dir=root)
+    config.ensure_output_dirs()
+    config.generated_stems_dir.mkdir(parents=True, exist_ok=True)
+
+    def stem(name: str, stem_type: StemType, directory: Path, generated=False) -> ProcessedFile:
+        wav = _sine_wav(directory / f"{name}.wav", seconds=0.25)
+        return ProcessedFile(output_path=wav, stem_type=stem_type, was_generated=generated)
+
+    cleaned = _write_midi(config.midi_dir / "song.mid", [(40, 0.0, 0.5)])
+    _write_midi(config.midi_dir / "song.repaired.mid", [(43, 0.5, 1.0), (45, 1.0, 1.5)])
+
+    manifest = ProcessingManifest(
+        song_title=SONG_TITLE,
+        bpm=120.0,
+        offset_seconds=0.5,
+        downbeat_time=5.5,
+        target_sr=48000,
+        stems=[
+            stem("full_mix", StemType.FULL_MIX, config.stems_dir),
+            stem("bass", StemType.BASS, config.stems_dir),
+            stem("vocals", StemType.VOCALS, config.stems_dir),
+            stem("drums", StemType.DRUMS, config.stems_dir),
+        ],
+        generated_stems=[
+            stem("gen_vocals", StemType.VOCALS, config.generated_stems_dir, generated=True),
+            stem("gen_guitar", StemType.GUITAR, config.generated_stems_dir, generated=True),
+        ],
+        midi_files=[ProcessedFile(output_path=cleaned, stem_type=StemType.BASS)],
+    )
+    (config.reports_dir / "sections.json").write_text(json.dumps({
+        "method": "fixture",
+        "sections": [
+            {"label": "intro", "start_time": 0.0, "end_time": 6.6},
+            {"label": "verse", "start_time": 6.6, "end_time": 20.0},
+        ],
+    }))
+    write_manifest(manifest, config)
+    return manifest, config
+
+
+def test_load_sections(tmp_path):
+    _manifest, config = make_processed_song(tmp_path)
+    assert [s.label for s in load_sections(config)] == ["intro", "verse"]
+    (config.reports_dir / "sections.json").unlink()
+    assert load_sections(config) == []
+
+
+def test_spec_from_manifest(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    spec = build_session_spec(manifest, config, load_sections(config))
+
+    assert spec.bpm == 120.0
+    assert spec.sample_rate == 48000
+    # Generated vocals are dropped (vocals already present); generated guitar fills a gap.
+    assert [a.name for a in spec.audio] == ["Vocals", "Drums", "Bass", "Guitar", "Reference Mix"]
+    assert spec.audio[-1].wav == config.stems_dir / "full_mix.wav"
+    assert [m.name for m in spec.midi] == ["MIDI Bass"]
+    # Notes come from the .repaired.mid sibling, not the cleaned file.
+    assert spec.midi[0].notes == [(960, 43, 100, 960), (1920, 45, 100, 960)]
+    assert {t.tick for t in spec.audio + spec.midi} == {1920}
+    assert spec.markers == [(0, "Intro"), (15360, "Verse")]
+
+
+def test_spec_falls_back_to_48k_for_unsupported_rate(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    manifest.target_sr = 96000
+    assert build_session_spec(manifest, config, []).sample_rate == 48000
+
+
+def test_run_export_logic_writes_bundle_and_report(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    result, invocation = run_export_logic(manifest, config)
+
+    bundle = config.resolved_output_dir / BUNDLE_NAME
+    assert invocation.feature == "export_logic"
+    assert invocation.warnings == []
+    assert result.output_path == bundle
+    assert (result.audio_tracks, result.midi_tracks, result.markers) == (5, 1, 2)
+    assert result.bpm_set == 120.0
+
+    model = read_back(bundle)
+    assert model["initial_bpm"] == 120.0
+    assert model["markers"] == [(0, "Intro"), (15360, "Verse")]
+    audio = sorted(model["audio_regions"], key=lambda r: r["track"])
+    assert [r["name"] for r in audio] == ["Vocals", "Drums", "Bass", "Guitar", "Reference Mix"]
+    assert all(r["position_tick"] == 1920 for r in audio)
+    (midi,) = _midi_regions_with_notes(model)
+    assert midi["position_tick"] == 1920
+    assert len(midi["notes"]) == 2
+
+    report_path = config.reports_dir / "logic_export.json"
+    assert report_path in invocation.output_files
+    report = json.loads(report_path.read_text())
+    assert report["downbeat_bar"] == 4
+    assert report["format"] == "logicx"
+
+
+def test_refuses_overwrite(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    first, _ = run_export_logic(manifest, config)
+    before = _project_data(first.output_path)
+
+    result, invocation = run_export_logic(manifest, config)
+    assert result.output_path is None
+    assert any("--force" in w for w in invocation.warnings)
+    assert _project_data(first.output_path) == before
+
+
+def test_force_overwrites(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    run_export_logic(manifest, config)
+    bundle = config.resolved_output_dir / BUNDLE_NAME
+    (bundle / "stale.txt").write_text("old")
+
+    config.force = True
+    result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == []
+    assert result.output_path == bundle
+    assert not (bundle / "stale.txt").exists()
+    assert read_back(bundle)["initial_bpm"] == 120.0
+
+
+def test_force_refuses_non_bundle_path(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    target = config.resolved_output_dir / BUNDLE_NAME
+    target.write_text("not a bundle")
+
+    config.force = True
+    result, invocation = run_export_logic(manifest, config)
+    assert result.output_path is None
+    assert any("refusing" in w for w in invocation.warnings)
+    assert target.read_text() == "not a bundle"
+
+
+def test_force_refuses_bundle_outside_output_dir(tmp_path):
+    manifest, config = make_processed_song(tmp_path / "song")
+    outside = tmp_path / "elsewhere.logicx"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    (config.resolved_output_dir / BUNDLE_NAME).symlink_to(outside)
+
+    config.force = True
+    result, invocation = run_export_logic(manifest, config)
+    assert result.output_path is None
+    assert any("refusing" in w for w in invocation.warnings)
+    assert (outside / "keep.txt").read_text() == "keep"
+
+
+def test_missing_bpm_warns(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    manifest.bpm = None
+    result, invocation = run_export_logic(manifest, config)
+    assert result.output_path is None
+    assert any("BPM" in w for w in invocation.warnings)
+    assert not (config.resolved_output_dir / BUNDLE_NAME).exists()
+
+
+def test_aaf_not_implemented_yet(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    config.export_format = "aaf"
+    result, invocation = run_export_logic(manifest, config)
+    assert result.output_path is None
+    assert any("AAF export not implemented yet" in w for w in invocation.warnings)
+    assert list(config.resolved_output_dir.glob("*.logicx")) == []
+    assert list(config.resolved_output_dir.glob("*.aaf")) == []
