@@ -11,9 +11,8 @@ from .alignment import compute_alignment
 from .audio_processing import process_audio_file
 from .bpm_detection import analyze_bpm_from_inventory
 from .config import SunoPrepConfig
-from .discovery import discover_project
+from .discovery import _probe_audio, discover_project
 from .midi_cleanup import cleanup_midi
-from .discovery import _probe_audio
 from .models import (
     AlignmentResult,
     BPMResult,
