@@ -34,6 +34,9 @@ separation-gpu = [
     "audio-separator>=0.17",
     "onnxruntime-gpu",
 ]
+aaf = [
+    "pyaaf2>=1.7",
+]
 docs = [
     "mkdocs-material",
     "mkdocs-glightbox",

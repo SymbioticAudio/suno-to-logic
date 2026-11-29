@@ -1626,6 +1626,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pyaaf2"
+version = "1.7.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/77/c5/f3ad278fa038c7e0de5d3a084bae8bc2a403d2223acf9e0b5a7ad4f97768/pyaaf2-1.7.1.tar.gz", hash = "sha256:e18e5a84bca4ea18c1b9e8384958e2f6d296195c901a448f71f830b22b89c225", size = 116200, upload-time = "2023-09-17T06:47:56.347Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/21/a6/4d89acdb0cfa4791166103e4c8d4392fb1026bdb339705189d472c107d3c/pyaaf2-1.7.1-py2.py3-none-any.whl", hash = "sha256:67870dcce5239f463767f7acedcfab50f0a1e193525e3b6fa0889ebbeb0c55e6", size = 105656, upload-time = "2023-09-17T06:47:54.335Z" },
+]
+
+[[package]]
 name = "pycparser"
 version = "3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2272,6 +2281,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+aaf = [
+    { name = "pyaaf2" },
+]
 docs = [
     { name = "mkdocs-glightbox" },
     { name = "mkdocs-material" },
@@ -2312,6 +2324,7 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'separation'" },
     { name = "onnxruntime-gpu", marker = "extra == 'separation-gpu'" },
     { name = "pretty-midi", specifier = ">=0.2.10" },
+    { name = "pyaaf2", marker = "extra == 'aaf'", specifier = ">=1.7" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pygments", marker = "extra == 'docs'" },
     { name = "rich", specifier = ">=13.0" },
@@ -2320,7 +2333,7 @@ requires-dist = [
     { name = "textual", marker = "extra == 'tui'", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.9" },
 ]
-provides-extras = ["tui", "separation", "separation-gpu", "docs"]
+provides-extras = ["tui", "separation", "separation-gpu", "aaf", "docs"]
 
 [package.metadata.requires-dev]
 dev = [

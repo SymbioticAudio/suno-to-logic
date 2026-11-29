@@ -20,6 +20,7 @@ from ..config import SunoPrepConfig
 from ..logic_timeline import (
     BAR_TICKS,
     PPQ,
+    Placement,
     audio_track_name,
     compute_placement,
     midi_track_name,
@@ -271,6 +272,74 @@ def _clear_existing_bundle(bundle: Path, config: SunoPrepConfig) -> None:
     shutil.rmtree(bundle)
 
 
+def _clear_existing_files(paths: list[Path], config: SunoPrepConfig) -> None:
+    """AAF-path counterpart of `_clear_existing_bundle`: refuse without --force
+    if any output exists; with --force, remove them (regular files/links only)."""
+    existing = [p for p in paths if p.exists() or p.is_symlink()]
+    if not existing:
+        return
+    if not config.force:
+        names = ", ".join(str(p) for p in existing)
+        raise FileExistsError(f"{names} already exists; pass --force to overwrite")
+    for p in existing:
+        if p.is_dir() and not p.is_symlink():
+            raise FileExistsError(f"refusing to remove {p}: it is a directory")
+    for p in existing:
+        p.unlink()
+
+
+def _run_export_aaf(
+    manifest: ProcessingManifest,
+    config: SunoPrepConfig,
+    spec: SessionSpec,
+    placement: Placement,
+    invocation: FeatureInvocation,
+) -> tuple[LogicExportResult, FeatureInvocation]:
+    from .export_aaf import write_aaf, write_logic_midi
+
+    if config.lossless:
+        invocation.warnings.append(
+            "ALAC (--alac/lossless) does not apply to AAF export; writing 24-bit PCM WAVs"
+        )
+    out_dir = config.resolved_output_dir
+    aaf_path = out_dir / output_bundle_name(manifest.song_title, ".aaf")
+    midi_path = out_dir / output_bundle_name(manifest.song_title, " (Logic).mid")
+    result = LogicExportResult(
+        format="aaf",
+        audio_tracks=len(spec.audio),
+        midi_tracks=len(spec.midi),
+        markers=len(spec.markers),
+        bpm_set=spec.bpm,
+        downbeat_bar=placement.downbeat_bar,
+    )
+
+    if config.dry_run:
+        invocation.recommendation = (
+            f"Would export {aaf_path.name} + {midi_path.name} (dry run)"
+        )
+        return result, invocation
+
+    _clear_existing_files([aaf_path, midi_path], config)
+    write_logic_midi(spec, midi_path)
+    try:
+        result.output_path = write_aaf(spec, aaf_path)
+    except BaseException:
+        midi_path.unlink(missing_ok=True)
+        raise
+    invocation.output_files += [aaf_path, midi_path]
+
+    write_json_report(json.loads(result.model_dump_json()), "logic_export.json", config)
+    invocation.output_files.append(config.reports_dir / "logic_export.json")
+
+    invocation.recommendation = (
+        f"Exported {result.audio_tracks} audio tracks -> {aaf_path.name} and "
+        f"{result.midi_tracks} MIDI tracks + tempo/markers -> {midi_path.name}, "
+        f"BPM={result.bpm_set}, downbeat at bar {result.downbeat_bar}. "
+        f"In Logic, import the MIDI file first, then the AAF."
+    )
+    return result, invocation
+
+
 def run_export_logic(
     manifest: ProcessingManifest,
     config: SunoPrepConfig,
@@ -279,9 +348,7 @@ def run_export_logic(
     invocation = FeatureInvocation(feature="export_logic", mode="apply")
 
     try:
-        if config.export_format == "aaf":
-            raise NotImplementedError("AAF export not implemented yet; use --format logicx")
-        if config.export_format != "logicx":
+        if config.export_format not in ("logicx", "aaf"):
             raise ValueError(f"unknown export format {config.export_format!r}")
         if manifest.target_sr not in SUPPORTED_SAMPLE_RATES:
             invocation.warnings.append(
@@ -293,6 +360,9 @@ def run_export_logic(
         placement = compute_placement(
             manifest.downbeat_time, manifest.offset_seconds or 0.0, manifest.bpm
         )
+        if config.export_format == "aaf":
+            return _run_export_aaf(manifest, config, spec, placement, invocation)
+
         bundle = config.resolved_output_dir / output_bundle_name(manifest.song_title, ".logicx")
         result = LogicExportResult(
             format="logicx",

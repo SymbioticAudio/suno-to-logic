@@ -401,11 +401,67 @@ def test_missing_bpm_warns(tmp_path):
     assert not (config.resolved_output_dir / BUNDLE_NAME).exists()
 
 
-def test_aaf_not_implemented_yet(tmp_path):
+AAF_NAME = f"{SONG_TITLE}.aaf"
+MIDI_NAME = f"{SONG_TITLE} (Logic).mid"
+
+
+def test_aaf_export_writes_aaf_and_midi(tmp_path):
+    pytest.importorskip("aaf2")
     manifest, config = make_processed_song(tmp_path)
     config.export_format = "aaf"
     result, invocation = run_export_logic(manifest, config)
+
+    out = config.resolved_output_dir
+    assert invocation.warnings == []
+    assert result.format == "aaf"
+    assert result.output_path == out / AAF_NAME
+    assert (out / AAF_NAME).is_file()
+    assert (out / MIDI_NAME).is_file()
+    assert {out / AAF_NAME, out / MIDI_NAME} <= set(invocation.output_files)
+    assert (result.audio_tracks, result.midi_tracks, result.markers) == (5, 1, 2)
+    assert sorted(p.name for p in (out / "stems_pcm24").iterdir()) == sorted(
+        f"{n}.wav" for n in ["Vocals", "Drums", "Bass", "Guitar", "Reference Mix"]
+    )
+    assert list(out.glob("*.logicx")) == []
+    report = json.loads((config.reports_dir / "logic_export.json").read_text())
+    assert report["format"] == "aaf"
+
+
+def test_aaf_export_refuses_overwrite_without_force(tmp_path):
+    pytest.importorskip("aaf2")
+    manifest, config = make_processed_song(tmp_path)
+    config.export_format = "aaf"
+    out = config.resolved_output_dir
+    (out / MIDI_NAME).write_bytes(b"old midi")
+
+    result, invocation = run_export_logic(manifest, config)
     assert result.output_path is None
-    assert any("AAF export not implemented yet" in w for w in invocation.warnings)
-    assert list(config.resolved_output_dir.glob("*.logicx")) == []
-    assert list(config.resolved_output_dir.glob("*.aaf")) == []
+    assert any("--force" in w for w in invocation.warnings)
+    assert not (out / AAF_NAME).exists()
+    assert (out / MIDI_NAME).read_bytes() == b"old midi"
+
+
+def test_aaf_export_force_replaces_both(tmp_path):
+    pytest.importorskip("aaf2")
+    manifest, config = make_processed_song(tmp_path)
+    config.export_format = "aaf"
+    out = config.resolved_output_dir
+    (out / AAF_NAME).write_bytes(b"old aaf")
+    (out / MIDI_NAME).write_bytes(b"old midi")
+
+    config.force = True
+    result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == []
+    assert result.output_path == out / AAF_NAME
+    assert (out / AAF_NAME).read_bytes() != b"old aaf"
+    assert (out / MIDI_NAME).read_bytes() != b"old midi"
+
+
+def test_aaf_export_ignores_lossless_with_warning(tmp_path):
+    pytest.importorskip("aaf2")
+    manifest, config = make_processed_song(tmp_path)
+    config.export_format = "aaf"
+    config.lossless = True
+    result, invocation = run_export_logic(manifest, config)
+    assert result.output_path == config.resolved_output_dir / AAF_NAME
+    assert any("ALAC" in w and "AAF" in w for w in invocation.warnings)
