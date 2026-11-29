@@ -429,3 +429,20 @@ async def test_tui_logic_export_options(project_dir: Path):
         config = app._build_config()
         assert config.export_format == "aaf"
         assert config.lossless is True
+
+
+@pytest.mark.asyncio
+async def test_tui_export_controls_fit_80x24():
+    """Export Logic, ALAC and Format stay on-screen in a normal 80x24 terminal."""
+    from textual.widgets import Checkbox
+
+    app = SunoPrepTUI()
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert app.query_one("#export-logic", Checkbox).label.plain == "Export to Logic"
+        for widget_id in ("export-logic", "alac", "export-format"):
+            region = app.query_one(f"#{widget_id}").region
+            assert region.width > 0, f"#{widget_id} has no visible width"
+            assert region.x >= 0 and region.right <= 80, (
+                f"#{widget_id} at {region} lies outside the 80-column screen"
+            )

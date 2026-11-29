@@ -529,6 +529,16 @@ class SunoPrepTUI(App):
         margin: 0 1 0 0;
     }
 
+    #export-row {
+        height: auto;
+        margin: 0 1 0 1;
+        align: left middle;
+    }
+    #export-row Checkbox {
+        width: auto;
+        margin: 1 1 0 0;
+    }
+
     /* ── Advanced ── */
     .section-rule {
         margin: 0 1;
@@ -647,10 +657,19 @@ class SunoPrepTUI(App):
                 yield Checkbox("Skip Existing", id="skip-existing")
                 yield Checkbox("Force", id="force")
                 yield Checkbox("Separate Missing", id="separate-missing")
-                yield Checkbox(
-                    "Generate a Logic Pro project (.logicx)", id="export-logic"
-                )
+
+            # Logic export (own row so it stays on-screen at 80 columns)
+            with Horizontal(id="export-row"):
+                yield Checkbox("Export to Logic", id="export-logic")
                 yield Checkbox("ALAC", id="alac")
+                with Vertical(classes="phase2-field"):
+                    yield Label("Format:")
+                    yield Select(
+                        [("logicx", "logicx"), ("aaf", "aaf")],
+                        value="logicx",
+                        id="export-format",
+                        allow_blank=False,
+                    )
 
             # Advanced features
             yield Rule(classes="section-rule")
@@ -675,14 +694,6 @@ class SunoPrepTUI(App):
                         ]],
                         value="light",
                         id="requantize-mode",
-                        allow_blank=False,
-                    )
-                with Vertical(classes="phase2-field"):
-                    yield Label("Export Format:")
-                    yield Select(
-                        [("logicx", "logicx"), ("aaf", "aaf")],
-                        value="logicx",
-                        id="export-format",
                         allow_blank=False,
                     )
 
