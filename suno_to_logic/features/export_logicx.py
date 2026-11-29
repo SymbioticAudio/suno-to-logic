@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import plistlib
+import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ from logicx import ProjectData
 from ..logic_timeline import BAR_TICKS, PPQ, seconds_to_ticks
 
 Note = tuple[int, int, int, int]  # (tick, pitch, velocity, length) @ 960 PPQ
+
+SUPPORTED_SAMPLE_RATES = (44100, 48000)  # the rates logicx/Logic are validated at
 
 
 @dataclass
@@ -45,6 +48,8 @@ class SessionSpec:
 def to_pcm24(src: Path, dst: Path, sample_rate: int) -> Path:
     """Write `src` as a 24-bit PCM WAV at `sample_rate` (logicx reads PCM only)."""
     if sf.info(src).samplerate != sample_rate:
+        if shutil.which("ffmpeg") is None:
+            raise RuntimeError("ffmpeg not found on PATH — required to resample audio")
         proc = subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
              "-ar", str(sample_rate), "-c:a", "pcm_s24le", str(dst)],
@@ -83,28 +88,42 @@ def build_logicx(spec: SessionSpec, out_bundle: Path, *, lossless: bool = False)
     out_bundle = Path(out_bundle)
     if out_bundle.exists():
         raise FileExistsError(f"refusing to overwrite {out_bundle}")
-
-    with tempfile.TemporaryDirectory(prefix="suno-to-logic-") as tmp_dir:
-        tmp = Path(tmp_dir)
-        wavs = []
-        for i, a in enumerate(spec.audio):
-            # The region takes the wav's stem as its name; a subdir per track keeps
-            # same-named tracks from clobbering each other.
-            (tmp / str(i)).mkdir()
-            wavs.append(to_pcm24(a.wav, tmp / str(i) / f"{a.name}.wav", spec.sample_rate))
-        logicx.synthesize_av_region_bundle(
-            None, out_bundle,
-            instruments=len(spec.midi),
-            audio=len(spec.audio),
-            audio_regions=[(i + 1, wav, a.tick) for i, (a, wav) in enumerate(zip(spec.audio, wavs))],
-            midi_regions=[(i + 1, m.notes, m.tick, m.name) for i, m in enumerate(spec.midi)],
-            inst_names=[m.name for m in spec.midi],
-            audio_names=[a.name for a in spec.audio],
-            drummer=False,
-            verbose=False,
+    if spec.sample_rate not in SUPPORTED_SAMPLE_RATES:
+        raise ValueError(
+            f"unsupported sample rate {spec.sample_rate}; use one of {SUPPORTED_SAMPLE_RATES}"
         )
 
-    pd_path = _project_data_path(out_bundle)
+    try:
+        with tempfile.TemporaryDirectory(prefix="suno-to-logic-") as tmp_dir:
+            tmp = Path(tmp_dir)
+            wavs = []
+            for i, a in enumerate(spec.audio):
+                # The region takes the wav's stem as its name; a subdir per track keeps
+                # same-named tracks from clobbering each other.
+                (tmp / str(i)).mkdir()
+                wavs.append(to_pcm24(a.wav, tmp / str(i) / f"{a.name}.wav", spec.sample_rate))
+            logicx.synthesize_av_region_bundle(
+                None, out_bundle,
+                instruments=len(spec.midi),
+                audio=len(spec.audio),
+                audio_regions=[(i + 1, wav, a.tick) for i, (a, wav) in enumerate(zip(spec.audio, wavs))],
+                midi_regions=[(i + 1, m.notes, m.tick, m.name) for i, m in enumerate(spec.midi)],
+                inst_names=[m.name for m in spec.midi],
+                audio_names=[a.name for a in spec.audio],
+                drummer=False,
+                verbose=False,
+            )
+        _apply_session_maps(spec, out_bundle)
+        if lossless:
+            logicx.convert_bundle_to_alac(out_bundle, verbose=False)
+    except BaseException:
+        shutil.rmtree(out_bundle, ignore_errors=True)
+        raise
+    return out_bundle
+
+
+def _apply_session_maps(spec: SessionSpec, bundle: Path) -> None:
+    pd_path = _project_data_path(bundle)
     pd = ProjectData.parse(pd_path.read_bytes())
     pd.set_tempo(spec.bpm)
     pd.set_meter_map([(0, 4, 4)])
@@ -112,14 +131,10 @@ def build_logicx(spec: SessionSpec, out_bundle: Path, *, lossless: bool = False)
         pd.set_markers(spec.markers)
     pd_path.write_bytes(pd.serialize())
 
-    md_path = out_bundle / "Alternatives" / "000" / "MetaData.plist"
+    md_path = bundle / "Alternatives" / "000" / "MetaData.plist"
     md = plistlib.loads(md_path.read_bytes())
     md["BeatsPerMinute"] = float(spec.bpm)
     md_path.write_bytes(plistlib.dumps(md, fmt=plistlib.FMT_BINARY))
-
-    if lossless:
-        logicx.convert_bundle_to_alac(out_bundle, verbose=False)
-    return out_bundle
 
 
 def read_back(bundle: Path) -> dict:

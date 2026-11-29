@@ -10,6 +10,8 @@ import pretty_midi
 import pytest
 import soundfile as sf
 
+from logicx import ProjectData
+
 from suno_to_logic.features.export_logicx import (
     AudioTrackSpec,
     MidiTrackSpec,
@@ -17,6 +19,7 @@ from suno_to_logic.features.export_logicx import (
     build_logicx,
     midi_notes_from_file,
     read_back,
+    to_pcm24,
 )
 
 SR = 48000
@@ -72,8 +75,14 @@ def test_build_round_trip(tmp_path):
     assert len(midi[0]["notes"]) == 2
 
     data = _project_data(out)
-    for name in (b"Vocals", b"Bass", b"MIDI Bass"):
+    for name in (b"Vocals", b"MIDI Bass"):
         assert name in data
+    assert b"Bass" in data.replace(b"MIDI Bass", b"")
+
+    # Track order: logicx puts instrument tracks above audio; audio keeps spec order.
+    audio_regions = sorted(model["audio_regions"], key=lambda r: r["track"])
+    assert [r["name"] for r in audio_regions] == ["Vocals", "Bass"]
+    assert midi[0]["track"] < min(r["track"] for r in audio_regions)
 
     md = plistlib.loads((out / "Alternatives" / "000" / "MetaData.plist").read_bytes())
     assert md["BeatsPerMinute"] == 128.0
@@ -172,3 +181,39 @@ def test_build_lossless_packs_caf(tmp_path):
     out = build_logicx(spec, tmp_path / "alac.logicx", lossless=True)
     assert list(out.rglob("*.wav")) == []
     assert read_back(out)["audio_regions"][0]["file"] == "Vocals.caf"
+
+
+def _one_track_spec(wav: Path, sample_rate: int = SR, markers=None) -> SessionSpec:
+    return SessionSpec(
+        bpm=120, sample_rate=sample_rate,
+        audio=[AudioTrackSpec(name="Vocals", wav=wav, tick=0)],
+        midi=[], markers=markers or [],
+    )
+
+
+def test_rejects_unsupported_sample_rate(tmp_path):
+    wav = _sine_wav(tmp_path / "a.wav")
+    out = tmp_path / "sr.logicx"
+    with pytest.raises(ValueError, match="sample rate"):
+        build_logicx(_one_track_spec(wav, sample_rate=96000), out)
+    assert not out.exists()
+
+
+def test_removes_partial_bundle_on_failure(tmp_path, monkeypatch):
+    def boom(self, *args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ProjectData, "set_markers", boom)
+    wav = _sine_wav(tmp_path / "a.wav")
+    out = tmp_path / "partial.logicx"
+    with pytest.raises(RuntimeError, match="boom"):
+        build_logicx(_one_track_spec(wav, markers=[(0, "Intro")]), out)
+    assert not out.exists()
+
+
+def test_to_pcm24_without_ffmpeg(tmp_path, monkeypatch):
+    src = tmp_path / "a44.wav"
+    sf.write(src, np.zeros((441, 2), dtype=np.float32), 44100, subtype="FLOAT")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with pytest.raises(RuntimeError, match="ffmpeg not found on PATH"):
+        to_pcm24(src, tmp_path / "out.wav", SR)

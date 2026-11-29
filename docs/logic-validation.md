@@ -11,7 +11,8 @@ Make it with `suno-to-logic logic-smoke <folder>`, copy
 1. The project opens without a "repair" or "damaged file" message. A message
    saying it was made with an older version of Logic is fine.
 2. The tempo in the control bar reads 120.
-3. There are two tracks, in this order: "Smoke Audio", then "Smoke MIDI".
+3. The tracks are in this order: MIDI tracks first, then audio tracks. Here that
+   means "Smoke MIDI" on top, then "Smoke Audio".
 4. Press play. Each click in the audio lines up with a MIDI note and with each
    beat; the first click is right on bar 1, and the clicks stop at the end of bar 4.
 5. The marker "Start" sits at bar 1 and "Bar 3" sits at bar 3.
@@ -23,7 +24,8 @@ Export a song, copy its `.logicx` to the Mac, and open it.
 1. The project opens without a "repair" or "damaged file" message. A message
    saying it was made with an older version of Logic is fine.
 2. The tempo reads the song's BPM.
-3. The tracks are named after their stems and appear in the expected order.
+3. The tracks are named after their stems and are in this order: MIDI tracks
+   first, then audio tracks in the usual stem order, with "Reference Mix" last.
 4. The audio lines up with the MIDI notes and the bar lines.
 5. The section markers sit at the right bars.
 6. The song's first downbeat lands exactly on bar `downbeat_bar` (shown in the

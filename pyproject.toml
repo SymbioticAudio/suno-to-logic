@@ -9,7 +9,7 @@ description = "Suno AI export preprocessor for Logic Pro"
 requires-python = ">=3.11"
 dependencies = [
     "librosa>=0.11.0",
-    "logicx",
+    "logicx @ git+https://github.com/jonkubis/LogicProFormatWriter@9935ca88a3fad4c4232eb9dd755149e9cc9b9b65",
     "mido",
     "numpy",
     "pretty_midi>=0.2.10",
@@ -51,6 +51,3 @@ suno-to-logic = "suno_to_logic.cli:app"
 
 [tool.setuptools.packages.find]
 include = ["suno_to_logic*"]
-
-[tool.uv.sources]
-logicx = { git = "https://github.com/jonkubis/LogicProFormatWriter", rev = "9935ca88a3fad4c4232eb9dd755149e9cc9b9b65" }
