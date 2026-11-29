@@ -419,9 +419,10 @@ def test_aaf_export_writes_aaf_and_midi(tmp_path):
     assert (out / MIDI_NAME).is_file()
     assert {out / AAF_NAME, out / MIDI_NAME} <= set(invocation.output_files)
     assert (result.audio_tracks, result.midi_tracks, result.markers) == (5, 1, 2)
-    assert sorted(p.name for p in (out / "stems_pcm24").iterdir()) == sorted(
-        f"{n}.wav" for n in ["Vocals", "Drums", "Bass", "Guitar", "Reference Mix"]
-    )
+    assert not (out / "stems_pcm24").exists()
+    import mido
+    conductor = mido.MidiFile(str(out / MIDI_NAME)).tracks[0]
+    assert [m.name for m in conductor if m.type == "track_name"] == [SONG_TITLE]
     assert list(out.glob("*.logicx")) == []
     report = json.loads((config.reports_dir / "logic_export.json").read_text())
     assert report["format"] == "aaf"

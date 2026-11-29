@@ -15,10 +15,10 @@ from suno_to_logic.features.export_logicx import AudioTrackSpec, MidiTrackSpec, 
 SR = 48000
 
 
-def _sine_wav(path: Path, freq: float = 440.0, seconds: float = 0.25) -> Path:
+def _sine_wav(path: Path, freq: float = 440.0, seconds: float = 0.25, channels: int = 2) -> Path:
     t = np.arange(int(SR * seconds)) / SR
     data = (0.3 * np.sin(2 * np.pi * freq * t)).astype(np.float32)
-    sf.write(path, np.column_stack([data, data]), SR, subtype="FLOAT")
+    sf.write(path, np.column_stack([data] * channels), SR, subtype="FLOAT")
     return path
 
 
@@ -30,7 +30,7 @@ def _spec(tmp_path: Path) -> SessionSpec:
         sample_rate=SR,
         audio=[
             AudioTrackSpec(name="Vocals", wav=_sine_wav(src / "vocals.wav", 440.0), tick=1920),
-            AudioTrackSpec(name="Bass", wav=_sine_wav(src / "bass.wav", 110.0), tick=1920),
+            AudioTrackSpec(name="Bass", wav=_sine_wav(src / "bass.wav", 110.0, channels=1), tick=1920),
         ],
         midi=[
             MidiTrackSpec(name="MIDI Bass", notes=[(960, 43, 100, 960), (1920, 45, 90, 960)], tick=1920),
@@ -52,25 +52,23 @@ def _clip_start(slot) -> tuple[int, object]:
 
 def test_aaf_round_trip(tmp_path):
     aaf2 = pytest.importorskip("aaf2")
-    spec = _spec(tmp_path)
+    spec = _spec(tmp_path)  # Vocals stereo, Bass mono
     out_dir = tmp_path / "processed"
     out_dir.mkdir()
     out = out_dir / "My Song.aaf"
 
     assert write_aaf(spec, out) == out
-
-    pcm_dir = out_dir / "stems_pcm24"
-    for name in ("Vocals", "Bass"):
-        info = sf.info(pcm_dir / f"{name}.wav")
-        assert info.subtype == "PCM_24"
-        assert info.samplerate == SR
+    assert not (out_dir / "stems_pcm24").exists()
+    assert sorted(p.name for p in out_dir.iterdir()) == ["My Song.aaf"]
 
     with aaf2.open(str(out), "r") as f:
+        # Essence is embedded, one stream per stem.
+        assert len(list(f.content.essencedata)) == 2
         (comp,) = list(f.content.compositionmobs())
         slots = [s for s in comp.slots if s.media_kind == "Sound"]
         assert len(slots) == 2
         assert [s.name for s in slots] == ["Vocals", "Bass"]
-        for slot, name in zip(slots, ["Vocals", "Bass"]):
+        for slot, name, channels in zip(slots, ["Vocals", "Bass"], [2, 1]):
             assert slot.edit_rate == SR
             start, clip = _clip_start(slot)
             assert start == 48000  # tick 1920 @ 120 BPM, 48 kHz = 1 s
@@ -78,11 +76,12 @@ def test_aaf_round_trip(tmp_path):
             assert slot.segment.length == 48000 + clip.length
             master = clip.mob
             assert master.name == name
-            # Essence is linked to the PCM24 copy, not embedded.
-            assert len(list(f.content.essencedata)) == 0
-            source = master.slots[0].segment.components[0].mob
-            urls = [loc["URLString"].value for loc in source.descriptor["Locator"]]
-            assert urls == [(pcm_dir / f"{name}.wav").resolve().as_uri()]
+            source = master.slot_at(clip.slot_id).segment.mob
+            desc = source.descriptor
+            assert type(desc).__name__ == "PCMDescriptor"
+            assert desc["Channels"].value == channels
+            assert desc["QuantizationBits"].value == 24
+            assert desc["SampleRate"].value == SR
 
 
 def test_aaf_refuses_existing(tmp_path):
@@ -104,6 +103,7 @@ def test_logic_midi(tmp_path):
     assert mid.type == 1
     assert mid.ticks_per_beat == 960
     assert len(mid.tracks) == 3
+    assert [m.name for m in mid.tracks[0] if m.type == "track_name"] == []
 
     def absolute(track):
         t = 0
@@ -127,6 +127,12 @@ def test_logic_midi(tmp_path):
             if m.type == "note_off" or (m.type == "note_on" and m.velocity == 0)]
     assert offs == [(1920 + 1920, 43), (1920 + 2880, 45)]
     assert not [m for m in drums if m.type in ("note_on", "note_off")]
+
+
+def test_logic_midi_names_conductor_track(tmp_path):
+    out = write_logic_midi(_spec(tmp_path), tmp_path / "s.mid", title="My Song")
+    conductor = mido.MidiFile(str(out)).tracks[0]
+    assert [m.name for m in conductor if m.type == "track_name"] == ["My Song"]
 
 
 def test_logic_midi_refuses_existing(tmp_path):

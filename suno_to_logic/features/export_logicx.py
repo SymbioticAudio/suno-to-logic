@@ -320,7 +320,7 @@ def _run_export_aaf(
         return result, invocation
 
     _clear_existing_files([aaf_path, midi_path], config)
-    write_logic_midi(spec, midi_path)
+    write_logic_midi(spec, midi_path, title=manifest.song_title)
     try:
         result.output_path = write_aaf(spec, aaf_path)
     except BaseException:
