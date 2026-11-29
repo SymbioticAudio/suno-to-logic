@@ -56,7 +56,7 @@ def run_pipeline(
 
     # Discovery only reads the source folder. Do it first so the export
     # pre-flight can name the output before any processing happens.
-    inventory = discover_project(config.source_dir)
+    inventory = discover_project(config.source_dir, exclude_dirs=[config.resolved_output_dir])
     if config.export_logic:
         from .features.export_logicx import check_export_targets
         check_export_targets(inventory.song_title, config)  # raises without --force
@@ -232,6 +232,7 @@ def run_pipeline(
             console.print("  [yellow]Warning: No BPM detected, falling back to 120 BPM for MIDI cleanup[/yellow]")
             manifest.warnings.append("No BPM detected — MIDI cleanup used fallback of 120 BPM")
 
+        reserved_midi_outputs: set[Path] = set()
         for midi_file in inventory.midi_files:
             _emit(on_progress, "midi", StepStatus.RUNNING, midi_file.path.name)
             try:
@@ -242,6 +243,7 @@ def run_pipeline(
                     bpm_for_midi,
                     config,
                     stem_type=midi_file.stem_type,
+                    reserved_outputs=reserved_midi_outputs,
                 )
                 manifest.midi_files.append(
                     ProcessedFile(

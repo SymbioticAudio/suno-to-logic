@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 import soundfile as sf
@@ -31,6 +32,20 @@ def is_logic_artifact(path: Path) -> bool:
         path.suffix.lower() in AUDIO_EXTENSIONS
         and path.stem.lower().startswith(LOGIC_ARTIFACT_PREFIX)
     )
+
+
+# Names our own pipeline gives its MIDI outputs; never valid input.
+OUTPUT_MIDI_SUFFIXES = (".cleaned.mid", ".repaired.mid", ".requantized.mid", " (logic).mid")
+
+
+def is_output_midi(path: Path) -> bool:
+    """True for MIDI files that suno-to-logic itself wrote."""
+    return path.name.lower().endswith(OUTPUT_MIDI_SUFFIXES)
+
+
+def is_output_dir(directory: Path) -> bool:
+    """True if directory is a suno-to-logic output folder (holds reports/manifest.json)."""
+    return (directory / "reports" / "manifest.json").is_file()
 
 
 def _classify_stem_name(name: str) -> StemType:
@@ -157,7 +172,10 @@ def scan_for_projects(root: Path, max_depth: int = 5) -> list[tuple[Path, str]]:
 
 
 def _scan_midi_subdirectories(
-    source_dir: Path, inventory: ProjectInventory, max_depth: int = 3
+    source_dir: Path,
+    inventory: ProjectInventory,
+    max_depth: int = 3,
+    exclude: frozenset[Path] = frozenset(),
 ) -> None:
     """Recursively pick up MIDI files stored in subdirectories.
 
@@ -172,6 +190,8 @@ def _scan_midi_subdirectories(
     def _walk(directory: Path, depth: int) -> None:
         if depth > max_depth or directory.name in skip_names or directory.name.startswith("."):
             return
+        if directory.resolve() in exclude or is_output_dir(directory):
+            return
         try:
             entries = sorted(directory.iterdir())
         except PermissionError:
@@ -181,6 +201,8 @@ def _scan_midi_subdirectories(
                 _walk(entry, depth + 1)
                 continue
             if not entry.is_file() or entry.suffix.lower() not in MIDI_EXTENSIONS:
+                continue
+            if is_output_midi(entry):
                 continue
             if entry.name.lower() in seen:
                 continue
@@ -204,8 +226,15 @@ def _scan_midi_subdirectories(
         _walk(subdir, 1)
 
 
-def discover_project(source_dir: Path) -> ProjectInventory:
-    """Scan a directory for Suno export files and classify them."""
+def discover_project(
+    source_dir: Path, exclude_dirs: Iterable[Path] = ()
+) -> ProjectInventory:
+    """Scan a directory for Suno export files and classify them.
+
+    Output folders (those holding reports/manifest.json, plus any in
+    exclude_dirs) and files named like our own MIDI artifacts are ignored.
+    """
+    exclude = frozenset(Path(d).resolve() for d in exclude_dirs)
     source_dir = source_dir.resolve()
     inventory = ProjectInventory(source_dir=source_dir)
 
@@ -224,6 +253,8 @@ def discover_project(source_dir: Path) -> ProjectInventory:
 
         # MIDI files
         if suffix in MIDI_EXTENSIONS:
+            if is_output_midi(file_path):
+                continue
             discovered = DiscoveredFile(
                 path=file_path,
                 role=FileRole.MIDI,
@@ -293,7 +324,7 @@ def discover_project(source_dir: Path) -> ProjectInventory:
             )
 
     # MIDI may live in a nested folder (e.g. midi/) instead of the top level
-    _scan_midi_subdirectories(source_dir, inventory)
+    _scan_midi_subdirectories(source_dir, inventory, exclude=exclude)
     inventory.midi_files.sort(key=lambda f: f.path.name.lower())
 
     # Sort stems by track number

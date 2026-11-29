@@ -352,7 +352,7 @@ def choose_grid_anchor_cmd(
 
     config = _make_config(source_dir, output_dir)
     config.ensure_output_dirs()
-    inventory = discover_project(config.source_dir)
+    inventory = discover_project(config.source_dir, exclude_dirs=[config.resolved_output_dir])
     bpm_result = analyze_bpm_from_inventory(inventory)
     result, invocation = run_choose_grid_anchor(bpm_result, config, apply=apply)
 
@@ -380,7 +380,7 @@ def detect_sections_cmd(
 
     config = _make_config(source_dir, output_dir)
     config.ensure_output_dirs()
-    inventory = discover_project(config.source_dir)
+    inventory = discover_project(config.source_dir, exclude_dirs=[config.resolved_output_dir])
     bpm_result = analyze_bpm_from_inventory(inventory)
     audio_path = (inventory.full_mix.path if inventory.full_mix
                   else inventory.stems[0].path if inventory.stems else None)
@@ -412,7 +412,7 @@ def repair_midi_cmd(
 
     config = _make_config(source_dir, output_dir)
     config.ensure_output_dirs()
-    inventory = discover_project(config.source_dir)
+    inventory = discover_project(config.source_dir, exclude_dirs=[config.resolved_output_dir])
 
     for midi_file in inventory.midi_files:
         console.print(f"\n[bold]Analyzing:[/bold] {midi_file.path.name}")
@@ -440,7 +440,7 @@ def requantize_midi_cmd(
 
     config = _make_config(source_dir, output_dir, requantize_mode=mode)
     config.ensure_output_dirs()
-    inventory = discover_project(config.source_dir)
+    inventory = discover_project(config.source_dir, exclude_dirs=[config.resolved_output_dir])
     bpm_result = analyze_bpm_from_inventory(inventory)
 
     for midi_file in inventory.midi_files:
@@ -474,7 +474,7 @@ def reseparate_cmd(
         force=force,
     )
     config.ensure_output_dirs()
-    inventory = discover_project(config.source_dir)
+    inventory = discover_project(config.source_dir, exclude_dirs=[config.resolved_output_dir])
     result, invocation = run_reseparate(inventory, config, target=target)
 
     if result.output_stems:

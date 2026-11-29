@@ -82,3 +82,29 @@ def test_cleanup_midi_preserves_note_timing(tmp_path: Path):
     assert result.output_path.name == "midi_bass.cleaned.mid"
     assert result.offset_applied == 0.0
     assert result.notes_quantized == 0
+
+
+def test_cleanup_midi_colliding_outputs_get_numeric_suffix(tmp_path: Path):
+    output_dir = tmp_path / "out"
+    config = SunoPrepConfig(source_dir=tmp_path, align_downbeat=False)
+    reserved: set[Path] = set()
+    results = []
+    for name, pitch in [("a.mid", 60), ("b.mid", 64)]:
+        path = tmp_path / name
+        midi = pretty_midi.PrettyMIDI()
+        inst = pretty_midi.Instrument(program=0)
+        inst.notes.append(pretty_midi.Note(velocity=100, pitch=pitch, start=0.0, end=1.0))
+        midi.instruments.append(inst)
+        midi.write(str(path))
+        results.append(cleanup_midi(
+            path, output_dir, 0.0, 120.0, config,
+            stem_type=StemType.OTHER, reserved_outputs=reserved,
+        ))
+
+    assert results[0].output_path.name == "midi_song.cleaned.mid"
+    assert results[1].output_path.name == "midi_song_2.cleaned.mid"
+    pitches = [
+        pretty_midi.PrettyMIDI(str(r.output_path)).instruments[0].notes[0].pitch
+        for r in results
+    ]
+    assert pitches == [60, 64]

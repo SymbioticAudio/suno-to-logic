@@ -318,6 +318,7 @@ def cleanup_midi(
     bpm: float,
     config: SunoPrepConfig,
     stem_type: StemType = StemType.OTHER,
+    reserved_outputs: set[Path] | None = None,
 ) -> MIDICleanupResult:
     """Full MIDI cleanup pipeline.
 
@@ -335,6 +336,14 @@ def cleanup_midi(
     # Generate output filename
     clean_name = _canonical_midi_output_stem(stem_type)
     output_path = output_dir / f"{clean_name}.cleaned.mid"
+    if reserved_outputs is not None:
+        # Two inputs can map to the same name (e.g. several OTHER parts);
+        # give later ones a numeric suffix instead of overwriting.
+        n = 2
+        while output_path in reserved_outputs:
+            output_path = output_dir / f"{clean_name}_{n}.cleaned.mid"
+            n += 1
+        reserved_outputs.add(output_path)
     result.output_path = output_path
 
     if config.skip_existing and output_path.exists() and not config.force:

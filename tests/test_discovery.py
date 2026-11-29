@@ -324,3 +324,46 @@ class TestScanForProjects:
         # MIDI alone without audio should not be found
         results = scan_for_projects(tmp_path)
         assert results == []
+
+
+def _write_export(folder: Path) -> None:
+    sf.write(str(folder / "0 Song.wav"), np.zeros(100, dtype="float32"), 44100)
+    sf.write(str(folder / "1 Drums.wav"), np.zeros(100, dtype="float32"), 44100)
+
+
+class TestOwnOutputIsNeverIngested:
+    def test_manifest_marked_folder_is_skipped(self, tmp_path):
+        _write_export(tmp_path)
+        out = tmp_path / "custom-out"
+        (out / "reports").mkdir(parents=True)
+        (out / "reports" / "manifest.json").write_text("{}")
+        (out / "midi").mkdir()
+        (out / "midi" / "x.cleaned.mid").touch()
+        (out / "midi" / "other.mid").touch()
+
+        inv = discover_project(tmp_path)
+
+        assert inv.midi_files == []
+
+    def test_exclude_dirs_is_skipped_without_manifest(self, tmp_path):
+        _write_export(tmp_path)
+        out = tmp_path / "somewhere"
+        (out / "midi").mkdir(parents=True)
+        (out / "midi" / "keep_out.mid").touch()
+
+        assert len(discover_project(tmp_path).midi_files) == 1
+        inv = discover_project(tmp_path, exclude_dirs=[out])
+        assert inv.midi_files == []
+
+    def test_artifact_named_midi_ignored(self, tmp_path):
+        _write_export(tmp_path)
+        (tmp_path / "midi").mkdir()
+        for name in ["a.cleaned.mid", "b.repaired.mid", "c.requantized.mid",
+                     "Song (Logic).mid", "D.CLEANED.MID"]:
+            (tmp_path / name).touch()
+            (tmp_path / "midi" / name).touch()
+        (tmp_path / "real.mid").touch()
+
+        inv = discover_project(tmp_path)
+
+        assert [f.path.name for f in inv.midi_files] == ["real.mid"]
