@@ -967,6 +967,9 @@ def test_cli_export_logic_without_manifest_exits_1(tmp_path: Path):
 
 @patch("suno_to_logic.cli.run_pipeline")
 def test_process_export_logic_flags(mock_pipeline, tmp_path: Path):
+    mock_pipeline.return_value = ProcessingManifest(features_invoked=[
+        FeatureInvocation(feature="export_logic", output_files=[tmp_path / "x.aaf"])
+    ])
     result = runner.invoke(
         app, ["process", str(tmp_path), "--export-logic", "--format", "aaf", "--alac", "--force"]
     )
@@ -985,3 +988,29 @@ def test_process_does_not_export_by_default(mock_pipeline, tmp_path: Path):
     assert config.export_logic is False
     assert config.export_format == "logicx"
     assert config.lossless is False
+
+
+@patch("suno_to_logic.cli.run_pipeline")
+def test_process_rejects_bad_format_at_parse_time(mock_pipeline, tmp_path: Path):
+    result = runner.invoke(app, ["process", str(tmp_path), "--export-logic", "--format", "wav"])
+    assert result.exit_code == 2
+    assert "--format" in result.output
+    mock_pipeline.assert_not_called()
+
+
+@patch("suno_to_logic.features.export_logicx.run_export_logic")
+def test_export_logic_rejects_bad_format_at_parse_time(mock_export, tmp_path: Path):
+    result = runner.invoke(app, ["export-logic", str(tmp_path), "--format", "wav"])
+    assert result.exit_code == 2
+    assert "--format" in result.output
+    mock_export.assert_not_called()
+
+
+@patch("suno_to_logic.cli.run_pipeline")
+def test_process_exits_1_when_export_produced_nothing(mock_pipeline, tmp_path: Path):
+    mock_pipeline.return_value = ProcessingManifest(features_invoked=[
+        FeatureInvocation(feature="export_logic", warnings=["export-logic failed: x"])
+    ])
+    result = runner.invoke(app, ["process", str(tmp_path), "--export-logic"])
+    assert result.exit_code == 1
+    assert "export" in result.output.lower()

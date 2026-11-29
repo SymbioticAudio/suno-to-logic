@@ -289,6 +289,37 @@ def build_session_spec(
     )
 
 
+EXPORT_FORMATS = ("logicx", "aaf")
+
+
+def export_targets(song_title: str, config: SunoPrepConfig) -> list[Path]:
+    """The files/bundle an export of `song_title` would write, primary output first."""
+    out_dir = config.resolved_output_dir
+    if config.export_format == "aaf":
+        return [
+            out_dir / output_bundle_name(song_title, ".aaf"),
+            out_dir / output_bundle_name(song_title, " (Logic).mid"),
+        ]
+    return [out_dir / output_bundle_name(song_title, ".logicx")]
+
+
+class ExportTargetExistsError(FileExistsError):
+    """An export target already exists and --force was not given."""
+
+
+def check_export_targets(song_title: str, config: SunoPrepConfig) -> None:
+    """Pre-flight for `process --export-logic`: refuse early, before any processing,
+    if an export target already exists and --force wasn't given."""
+    if config.force:
+        return
+    existing = [p for p in export_targets(song_title, config) if p.exists() or p.is_symlink()]
+    if existing:
+        names = ", ".join(str(p) for p in existing)
+        raise ExportTargetExistsError(
+            f"{names} already exists; pass --force to overwrite it"
+        )
+
+
 def _clear_existing_bundle(bundle: Path, config: SunoPrepConfig) -> None:
     """Make way for `bundle`: refuse without --force, and only ever delete our own bundles."""
     if not (bundle.exists() or bundle.is_symlink()):
@@ -338,9 +369,7 @@ def _run_export_aaf(
         invocation.warnings.append(
             "ALAC (--alac/lossless) does not apply to AAF export; writing 24-bit PCM WAVs"
         )
-    out_dir = config.resolved_output_dir
-    aaf_path = out_dir / output_bundle_name(manifest.song_title, ".aaf")
-    midi_path = out_dir / output_bundle_name(manifest.song_title, " (Logic).mid")
+    aaf_path, midi_path = export_targets(manifest.song_title, config)
     result = LogicExportResult(
         format="aaf",
         audio_tracks=len(spec.audio),
@@ -349,12 +378,6 @@ def _run_export_aaf(
         bpm_set=spec.bpm,
         downbeat_bar=placement.downbeat_bar,
     )
-
-    if config.dry_run:
-        invocation.recommendation = (
-            f"Would export {aaf_path.name} + {midi_path.name} (dry run)"
-        )
-        return result, invocation
 
     _clear_existing_files([aaf_path, midi_path], config)
     write_logic_midi(spec, midi_path, title=manifest.song_title)
@@ -385,22 +408,30 @@ def run_export_logic(
     invocation = FeatureInvocation(feature="export_logic", mode="apply")
 
     try:
-        if config.export_format not in ("logicx", "aaf"):
+        if config.export_format not in EXPORT_FORMATS:
             raise ValueError(f"unknown export format {config.export_format!r}")
+        if manifest.bpm is None:
+            raise ValueError("no BPM in manifest; cannot place regions on the bar grid")
         if manifest.target_sr not in SUPPORTED_SAMPLE_RATES:
             invocation.warnings.append(
                 f"target sample rate {manifest.target_sr} is not supported by Logic export; "
                 f"resampling to {DEFAULT_SAMPLE_RATE}"
             )
 
-        spec = build_session_spec(manifest, config, load_sections(config, manifest))  # raises on no BPM
+        if config.dry_run:
+            # Processed files don't exist in a dry run, so don't build the spec.
+            names = " + ".join(p.name for p in export_targets(manifest.song_title, config))
+            invocation.recommendation = f"Would export {names} (dry run)"
+            return LogicExportResult(format=config.export_format, bpm_set=manifest.bpm), invocation
+
+        spec = build_session_spec(manifest, config, load_sections(config, manifest))
         placement = compute_placement(
             manifest.downbeat_time, manifest.offset_seconds or 0.0, manifest.bpm
         )
         if config.export_format == "aaf":
             return _run_export_aaf(manifest, config, spec, placement, invocation)
 
-        bundle = config.resolved_output_dir / output_bundle_name(manifest.song_title, ".logicx")
+        (bundle,) = export_targets(manifest.song_title, config)
         result = LogicExportResult(
             format="logicx",
             audio_tracks=len(spec.audio),
@@ -409,10 +440,6 @@ def run_export_logic(
             bpm_set=spec.bpm,
             downbeat_bar=placement.downbeat_bar,
         )
-
-        if config.dry_run:
-            invocation.recommendation = f"Would export {bundle.name} (dry run)"
-            return result, invocation
 
         _clear_existing_bundle(bundle, config)
         result.output_path = build_logicx(spec, bundle, lossless=config.lossless)

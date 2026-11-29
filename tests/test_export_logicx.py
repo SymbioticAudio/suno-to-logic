@@ -567,3 +567,34 @@ def test_aaf_export_ignores_lossless_with_warning(tmp_path):
     result, invocation = run_export_logic(manifest, config)
     assert result.output_path == config.resolved_output_dir / AAF_NAME
     assert any("ALAC" in w and "AAF" in w for w in invocation.warnings)
+
+
+def test_dry_run_skips_session_spec(tmp_path, monkeypatch):
+    # In a dry run the processed files don't exist, so the spec must not be built.
+    manifest, config = make_processed_song(tmp_path)
+    config.dry_run = True
+
+    def boom(*args, **kwargs):
+        raise AssertionError("build_session_spec called in dry run")
+
+    monkeypatch.setattr("suno_to_logic.features.export_logicx.build_session_spec", boom)
+    result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == []
+    assert result.output_path is None
+    assert BUNDLE_NAME in invocation.recommendation
+    assert "dry run" in invocation.recommendation
+    assert not (config.resolved_output_dir / BUNDLE_NAME).exists()
+
+
+def test_dry_run_aaf_names_both_outputs(tmp_path, monkeypatch):
+    manifest, config = make_processed_song(tmp_path)
+    config.dry_run = True
+    config.export_format = "aaf"
+    monkeypatch.setattr(
+        "suno_to_logic.features.export_logicx.build_session_spec",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")),
+    )
+    result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == []
+    assert AAF_NAME in invocation.recommendation
+    assert MIDI_NAME in invocation.recommendation

@@ -55,10 +55,16 @@ def run_pipeline(
     """Run the full processing pipeline."""
     manifest = ProcessingManifest(target_sr=config.target_sr)
 
+    # Discovery only reads the source folder. Do it first so the export
+    # pre-flight can name the output before any processing happens.
+    inventory = discover_project(config.source_dir)
+    if config.export_logic:
+        from .features.export_logicx import check_export_targets
+        check_export_targets(inventory.song_title, config)  # raises without --force
+
     # Step 1: Discovery
     _emit(on_progress, "discovery", StepStatus.RUNNING)
     console.print("\n[bold]Step 1:[/bold] Discovering files...")
-    inventory = discover_project(config.source_dir)
     print_inventory(inventory)
     manifest.song_title = inventory.song_title
     manifest.warnings.extend(inventory.warnings)
@@ -330,8 +336,11 @@ def run_pipeline(
                     f"  Tracks: {logic_result.audio_tracks} audio, "
                     f"{logic_result.midi_tracks} MIDI, BPM: {logic_result.bpm_set}"
                 )
+            elif config.dry_run and logic_invocation.recommendation:
+                console.print(f"  {logic_invocation.recommendation}")
             for w in logic_invocation.warnings:
                 console.print(f"  [yellow]{w}[/yellow]")
+            manifest.warnings.extend(logic_invocation.warnings)
         except Exception as e:
             msg = f"Logic export failed: {e}"
             console.print(f"  [yellow]{msg}[/yellow]")

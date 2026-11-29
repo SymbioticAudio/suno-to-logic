@@ -107,3 +107,86 @@ def test_pipeline_records_source_names(song_dir, mock_bpm):
     assert by_type["other"] == "2 Choir"
     assert by_type["drums"] == "1 Drums"
     assert [m.source_name for m in manifest.midi_files] == [f"{SONG} (Bass)"]
+
+
+# --- process --export-logic end to end (F3) ---
+
+BUNDLE = f"{SONG}.logicx"
+
+
+def test_process_export_logic_writes_bundle(song_dir, mock_bpm):
+    from suno_to_logic.features.export_logicx import read_back
+
+    result = runner.invoke(
+        app, ["process", str(song_dir), "--export-logic", "--align", "downbeat"]
+    )
+    assert result.exit_code == 0, result.output
+    bundle = song_dir / "processed" / BUNDLE
+    model = read_back(bundle)
+    assert model["initial_bpm"] == 120.0
+    assert len(model["audio_regions"]) == 3  # drums, choir, reference mix
+    assert [r for r in model["midi_regions"] if r["notes"]]
+
+
+def test_process_refuses_existing_bundle_before_processing(song_dir, mock_bpm):
+    bundle = song_dir / "processed" / BUNDLE
+    bundle.mkdir(parents=True)
+    (bundle / "keep.txt").write_text("keep")
+
+    result = runner.invoke(app, ["process", str(song_dir), "--export-logic"])
+    assert result.exit_code != 0
+    assert "--force" in result.output
+    mock_bpm.assert_not_called()
+    assert not (song_dir / "processed" / "stems").exists()
+    assert (bundle / "keep.txt").read_text() == "keep"
+
+
+def test_process_refuses_existing_aaf_outputs_before_processing(song_dir, mock_bpm):
+    out = song_dir / "processed"
+    out.mkdir()
+    (out / f"{SONG} (Logic).mid").write_bytes(b"old")
+
+    result = runner.invoke(
+        app, ["process", str(song_dir), "--export-logic", "--format", "aaf"]
+    )
+    assert result.exit_code != 0
+    assert "--force" in result.output
+    mock_bpm.assert_not_called()
+    assert (out / f"{SONG} (Logic).mid").read_bytes() == b"old"
+
+
+def test_process_force_skips_preflight(song_dir, mock_bpm):
+    bundle = song_dir / "processed" / BUNDLE
+    bundle.mkdir(parents=True)
+    result = runner.invoke(
+        app, ["process", str(song_dir), "--export-logic", "--force", "--align", "downbeat"]
+    )
+    assert result.exit_code == 0, result.output
+    assert (bundle / "Alternatives").is_dir()
+
+
+def test_process_exits_nonzero_when_export_fails(song_dir, mock_bpm):
+    import json
+
+    with patch(
+        "suno_to_logic.features.export_logicx.build_logicx",
+        side_effect=RuntimeError("disk full"),
+    ):
+        result = runner.invoke(
+            app, ["process", str(song_dir), "--export-logic", "--align", "downbeat"]
+        )
+    assert result.exit_code == 1
+    manifest = json.loads(
+        (song_dir / "processed" / "reports" / "manifest.json").read_text()
+    )
+    # Export warnings reach manifest.warnings, not just the invocation record.
+    assert any("disk full" in w for w in manifest["warnings"])
+
+
+def test_process_dry_run_export_reports_plan(song_dir, mock_bpm):
+    result = runner.invoke(
+        app, ["process", str(song_dir), "--export-logic", "--dry-run", "--align", "downbeat"]
+    )
+    assert result.exit_code == 0, result.output
+    assert f"Would export {BUNDLE}" in result.output
+    assert not (song_dir / "processed").exists()

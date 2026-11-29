@@ -38,6 +38,11 @@ class FileRole(str, Enum):
     UNKNOWN = "unknown"
 
 
+class ExportFormat(str, Enum):
+    LOGICX = "logicx"
+    AAF = "aaf"
+
+
 class SeparatorBackend(str, Enum):
     DEMUCS = "demucs"
     UVR = "uvr"

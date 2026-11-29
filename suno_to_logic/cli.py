@@ -12,7 +12,7 @@ from .alignment import compute_alignment
 from .bpm_detection import analyze_bpm_from_inventory
 from .config import SunoPrepConfig
 from .discovery import discover_project
-from .models import ProcessingManifest, SeparatorBackend
+from .models import ExportFormat, ProcessingManifest, SeparatorBackend
 from .pipeline import run_pipeline
 from .reporting import (
     console,
@@ -139,8 +139,8 @@ def process(
     export_logic: bool = typer.Option(
         False, "--export-logic", help="Export a Logic Pro project after processing"
     ),
-    export_format: str = typer.Option(
-        "logicx", "--format", help="Logic export format: logicx or aaf"
+    export_format: ExportFormat = typer.Option(
+        ExportFormat.LOGICX, "--format", help="Logic export format: logicx or aaf"
     ),
     alac: bool = typer.Option(
         False, "--alac", help="Pack .logicx audio as lossless ALAC instead of WAV"
@@ -175,7 +175,7 @@ def process(
         beat_offset=beat_offset,
         detect_downbeat=detect_downbeat,
         export_logic=export_logic,
-        export_format=export_format,
+        export_format=export_format.value,
         lossless=alac,
     )
 
@@ -184,7 +184,25 @@ def process(
     if config.dry_run:
         console.print("[yellow]DRY RUN — no files will be modified[/yellow]")
 
-    run_pipeline(config)
+    from .features.export_logicx import ExportTargetExistsError
+
+    try:
+        manifest = run_pipeline(config)
+    except ExportTargetExistsError as e:
+        console.print(f"[red]{e}[/red]")
+        console.print("Nothing was processed.")
+        raise typer.Exit(1)
+
+    if config.export_logic and not config.dry_run and not _export_succeeded(manifest):
+        console.print("[red]Logic export was requested but produced no output.[/red]")
+        raise typer.Exit(1)
+
+
+def _export_succeeded(manifest: ProcessingManifest) -> bool:
+    return any(
+        inv.feature == "export_logic" and inv.output_files
+        for inv in manifest.features_invoked
+    )
 
 
 @app.command()
@@ -265,8 +283,8 @@ def export_logic_cmd(
     output_dir: Path = typer.Option(
         "processed", "--output-dir", "-o", help="Output directory"
     ),
-    export_format: str = typer.Option(
-        "logicx", "--format", help="Export format: logicx or aaf"
+    export_format: ExportFormat = typer.Option(
+        ExportFormat.LOGICX, "--format", help="Export format: logicx or aaf"
     ),
     alac: bool = typer.Option(
         False, "--alac", help="Pack .logicx audio as lossless ALAC instead of WAV"
@@ -278,7 +296,7 @@ def export_logic_cmd(
 
     config = _make_config(
         source_dir, output_dir,
-        export_logic=True, export_format=export_format, lossless=alac, force=force,
+        export_logic=True, export_format=export_format.value, lossless=alac, force=force,
     )
     manifest_path = config.reports_dir / "manifest.json"
     if not manifest_path.exists():
