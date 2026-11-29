@@ -243,7 +243,8 @@ def build_session_spec(
     placement = compute_placement(manifest.downbeat_time, offset, bpm)
     tick = placement.region_tick
 
-    # Generated stems only fill stem types the originals don't already cover.
+    # Generated stems only fill stem types the originals don't already cover. The
+    # pipeline trims them by the same offset as the originals, so they share `tick`.
     files = list(manifest.stems)
     present = {f.stem_type for f in files}
     for g in manifest.generated_stems:

@@ -13,9 +13,12 @@ from .bpm_detection import analyze_bpm_from_inventory
 from .config import SunoPrepConfig
 from .discovery import discover_project
 from .midi_cleanup import cleanup_midi
+from .discovery import _probe_audio
 from .models import (
     AlignmentResult,
     BPMResult,
+    DiscoveredFile,
+    FileRole,
     ProcessedFile,
     ProcessingManifest,
     StemType,
@@ -275,21 +278,25 @@ def run_pipeline(
             result = backend.separate(
                 inventory.full_mix.path, config.generated_stems_dir
             )
-            for stem_path in result.output_stems:
+            for index, stem_path in enumerate(result.output_stems):
                 stem_name = stem_path.stem.lower()
                 stem_type = StemType.OTHER
                 for st in StemType:
                     if st.value == stem_name:
                         stem_type = st
                         break
+                aligned_path, steps = align_generated_stem(
+                    stem_path, stem_type, offset, config, index
+                )
                 manifest.generated_stems.append(
                     ProcessedFile(
-                        output_path=stem_path,
+                        output_path=aligned_path,
                         stem_type=stem_type,
                         was_generated=True,
                         processing_steps=[
                             f"separated by {result.backend.value}",
                             f"model: {result.model}",
+                            *steps,
                         ],
                     )
                 )
@@ -364,6 +371,32 @@ def run_pipeline(
     print_summary(manifest)
 
     return manifest
+
+
+def align_generated_stem(
+    stem_path: Path,
+    stem_type: StemType,
+    offset: float,
+    config: SunoPrepConfig,
+    index: int,
+) -> tuple[Path, list[str]]:
+    """Run a separator output through the same processing as the original stems.
+
+    Separation works on the untrimmed full mix (often 44.1k), so its output gets
+    the same offset trim and target sample rate as every other stem; all
+    manifest audio then shares one timeline. Results go to an `aligned/`
+    subfolder, numbered by `index` so same-type stems don't collide.
+    """
+    discovered = DiscoveredFile(
+        path=stem_path,
+        role=FileRole.AUDIO_STEM,
+        stem_type=stem_type,
+        stem_name=stem_path.stem,
+        **_probe_audio(stem_path),
+    )
+    return process_audio_file(
+        discovered, config.generated_stems_dir / "aligned", offset, config, index=index
+    )
 
 
 def _run_advanced_features(

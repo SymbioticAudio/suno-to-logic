@@ -246,7 +246,10 @@ def make_processed_song(root: Path) -> tuple[ProcessingManifest, SunoPrepConfig]
     """A processed song dir: 3 stems + full mix + generated stems, MIDI, sections."""
     config = SunoPrepConfig(source_dir=root)
     config.ensure_output_dirs()
-    config.generated_stems_dir.mkdir(parents=True, exist_ok=True)
+    # The pipeline trims separator output like the original stems and records the
+    # aligned copies, so every manifest audio path shares one timeline.
+    aligned_dir = config.generated_stems_dir / "aligned"
+    aligned_dir.mkdir(parents=True, exist_ok=True)
 
     def stem(name: str, stem_type: StemType, directory: Path, generated=False) -> ProcessedFile:
         wav = _sine_wav(directory / f"{name}.wav", seconds=0.25)
@@ -271,8 +274,8 @@ def make_processed_song(root: Path) -> tuple[ProcessingManifest, SunoPrepConfig]
             stem("drums", StemType.DRUMS, config.stems_dir),
         ],
         generated_stems=[
-            stem("gen_vocals", StemType.VOCALS, config.generated_stems_dir, generated=True),
-            stem("gen_guitar", StemType.GUITAR, config.generated_stems_dir, generated=True),
+            stem("00_vocals", StemType.VOCALS, aligned_dir, generated=True),
+            stem("01_guitar", StemType.GUITAR, aligned_dir, generated=True),
         ],
         midi_files=[ProcessedFile(output_path=cleaned, stem_type=StemType.BASS)],
         features_invoked=[
@@ -330,6 +333,8 @@ def test_spec_from_manifest(tmp_path):
     # Generated vocals are dropped (vocals already present); generated guitar fills a gap.
     assert [a.name for a in spec.audio] == ["Vocals", "Drums", "Bass", "Guitar", "Reference Mix"]
     assert spec.audio[-1].wav == config.stems_dir / "full_mix.wav"
+    # Generated stems are placed from their trimmed copies, at the shared tick.
+    assert spec.audio[3].wav == config.generated_stems_dir / "aligned" / "01_guitar.wav"
     assert [m.name for m in spec.midi] == ["MIDI Bass"]
     # Notes come from the .repaired.mid sibling, not the cleaned file.
     assert spec.midi[0].notes == [(960, 43, 100, 960), (1920, 45, 100, 960)]
