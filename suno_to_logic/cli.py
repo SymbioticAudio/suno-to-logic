@@ -419,6 +419,21 @@ def reseparate_cmd(
         console.print(f"[yellow]{w}[/yellow]")
 
 
+@app.command(name="logic-smoke")
+def logic_smoke_cmd(
+    out_dir: Path = typer.Argument(..., help="Directory to write the smoke bundle into"),
+) -> None:
+    """Write a tiny 4-bar .logicx session for checking that Logic Pro opens it."""
+    from .features.export_logicx import build_smoke
+
+    try:
+        bundle = build_smoke(out_dir)
+    except FileExistsError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]Wrote[/green] {bundle}")
+
+
 @app.command()
 def tui() -> None:
     """Launch the interactive TUI."""

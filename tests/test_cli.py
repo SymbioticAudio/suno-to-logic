@@ -930,3 +930,18 @@ class TestHelpAndNoArgs:
     def test_tui_help(self):
         result = runner.invoke(app, ["tui", "--help"])
         assert result.exit_code == 0
+
+
+def test_logic_smoke_cli(tmp_path: Path):
+    from suno_to_logic.features.export_logicx import read_back
+
+    result = runner.invoke(app, ["logic-smoke", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    bundle = tmp_path / "suno-to-logic smoke.logicx"
+    assert bundle.is_dir()
+    model = read_back(bundle)
+    assert model["initial_bpm"] == 120.0
+    assert model["markers"] == [(0, "Start"), (7680, "Bar 3")]
+    assert len(model["audio_regions"]) == 1
+    (midi,) = [r for r in model["midi_regions"] if r["notes"]]
+    assert [n[0] for n in midi["notes"]] == [i * 960 for i in range(16)]

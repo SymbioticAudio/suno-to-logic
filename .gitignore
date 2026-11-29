@@ -194,3 +194,6 @@ projects/
 .omc/
 .worktrees/# Claude Code local settings
 .claude/
+
+# Logic smoke bundles
+smoke-out/
