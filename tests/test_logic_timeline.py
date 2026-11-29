@@ -5,6 +5,7 @@ from suno_to_logic.logic_timeline import (
     Placement,
     audio_track_name,
     compute_placement,
+    dedupe_track_names,
     midi_track_name,
     order_stems,
     output_bundle_name,
@@ -104,6 +105,28 @@ def test_track_names():
     assert audio_track_name(StemType.OTHER) == "Other"
     assert midi_track_name(StemType.BASS) == "MIDI Bass"
     assert midi_track_name(StemType.OTHER) == "MIDI (Song)"
+
+
+def test_other_track_names_come_from_source_file():
+    assert audio_track_name(StemType.OTHER, "3 Choir") == "Choir"
+    assert audio_track_name(StemType.OTHER, "Song (Whistle)") == "Whistle"
+    assert audio_track_name(StemType.OTHER, "Whistle") == "Whistle"
+    assert audio_track_name(StemType.OTHER, "") == "Other"
+    # Known types keep their canonical names whatever the source file is called.
+    assert audio_track_name(StemType.DRUMS, "1 Drums") == "Drums"
+    assert midi_track_name(StemType.OTHER, "Song (Whistle)") == "MIDI Whistle"
+    assert midi_track_name(StemType.OTHER, "3 Choir") == "MIDI Choir"
+    # A bare song-titled MIDI file is the whole-song part.
+    assert midi_track_name(StemType.OTHER, "Song") == "MIDI (Song)"
+    assert midi_track_name(StemType.OTHER, "") == "MIDI (Song)"
+
+
+def test_dedupe_track_names():
+    assert dedupe_track_names(["Choir", "Vocals", "Choir", "Choir"]) == [
+        "Choir", "Vocals", "Choir 2", "Choir 3"
+    ]
+    assert dedupe_track_names(["Other", "Other 2", "Other"]) == ["Other", "Other 2", "Other 3"]
+    assert dedupe_track_names([]) == []
 
 
 def test_output_name_sanitized():

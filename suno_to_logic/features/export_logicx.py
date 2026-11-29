@@ -23,6 +23,7 @@ from ..logic_timeline import (
     Placement,
     audio_track_name,
     compute_placement,
+    dedupe_track_names,
     midi_track_name,
     order_stems,
     output_bundle_name,
@@ -85,12 +86,11 @@ def to_pcm24(src: Path, dst: Path, sample_rate: int) -> Path:
     return dst
 
 
-def midi_notes_from_file(path: Path, bpm: float, region_tick: int) -> list[Note]:
+def midi_notes_from_file(path: Path, bpm: float) -> list[Note]:
     """All instruments' notes as region-relative ticks.
 
     MIDI time 0 corresponds to sample 0 of the trimmed audio, which is where the
-    region starts, so note times map to region-relative ticks directly and
-    `region_tick` does not shift them.
+    region starts, so note times map to region-relative ticks directly.
     """
     pm = pretty_midi.PrettyMIDI(str(path))
     notes = []
@@ -253,20 +253,27 @@ def build_session_spec(
             present.add(g.stem_type)
 
     produced = _run_outputs(manifest, MIDI_VARIANT_FEATURES)
+    audio_files = order_stems(files)
+    # Logic shows MIDI tracks above audio; de-duplicate names across the session.
+    names = dedupe_track_names(
+        [midi_track_name(f.stem_type, f.source_name) for f in manifest.midi_files]
+        + [audio_track_name(f.stem_type, f.source_name) for f in audio_files]
+    )
+    midi_names, audio_names = names[:len(manifest.midi_files)], names[len(manifest.midi_files):]
     return SessionSpec(
         bpm=bpm,
         sample_rate=_export_sample_rate(manifest),
         audio=[
-            AudioTrackSpec(name=audio_track_name(f.stem_type), wav=f.output_path, tick=tick)
-            for f in order_stems(files)
+            AudioTrackSpec(name=name, wav=f.output_path, tick=tick)
+            for name, f in zip(audio_names, audio_files)
         ],
         midi=[
             MidiTrackSpec(
-                name=midi_track_name(f.stem_type),
-                notes=midi_notes_from_file(select_midi_variant(f.output_path, produced), bpm, tick),
+                name=name,
+                notes=midi_notes_from_file(select_midi_variant(f.output_path, produced), bpm),
                 tick=tick,
             )
-            for f in manifest.midi_files
+            for name, f in zip(midi_names, manifest.midi_files)
         ],
         markers=section_markers(sections, offset, placement, bpm),
     )

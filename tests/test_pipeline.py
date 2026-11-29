@@ -51,6 +51,7 @@ def song_dir(tmp_path: Path) -> Path:
     src.mkdir()
     _wav(src / f"0 {SONG}.wav", 48000)
     _wav(src / "1 Drums.wav", 48000, freq=110.0)
+    _wav(src / "2 Choir.wav", 48000, freq=440.0)
     pm = pretty_midi.PrettyMIDI(initial_tempo=120)
     inst = pretty_midi.Instrument(program=0)
     inst.notes.append(pretty_midi.Note(velocity=100, pitch=60, start=1.5, end=2.0))
@@ -98,3 +99,11 @@ def test_generated_stems_trimmed_like_originals(song_dir, mock_bpm):
     assert abs(gen_info.duration - (SECONDS - DOWNBEAT)) < 0.01
     assert abs(gen_info.frames - drums_info.frames) < 48
     assert any("trimmed" in s for s in gen.processing_steps)
+
+
+def test_pipeline_records_source_names(song_dir, mock_bpm):
+    manifest = run_pipeline(SunoPrepConfig(source_dir=song_dir, align_mode="downbeat"))
+    by_type = {s.stem_type.value: s.source_name for s in manifest.stems}
+    assert by_type["other"] == "2 Choir"
+    assert by_type["drums"] == "1 Drums"
+    assert [m.source_name for m in manifest.midi_files] == [f"{SONG} (Bass)"]

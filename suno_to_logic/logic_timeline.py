@@ -75,18 +75,56 @@ def order_stems(files: list[ProcessedFile]) -> list[ProcessedFile]:
     return sorted(files, key=lambda f: rank[f.stem_type])
 
 
-def audio_track_name(stem_type: StemType) -> str:
+_NUMBERED_RE = re.compile(r"^\d+\s+(.+)$")
+_PAREN_RE = re.compile(r"\(([^()]+)\)")
+
+
+def _source_label(source_name: str, *, bare_ok: bool) -> str:
+    """The part name in an original file stem: "3 Choir" -> "Choir",
+    "Song (Whistle)" -> "Whistle". A bare name is used only if `bare_ok`."""
+    name = source_name.strip()
+    numbered = _NUMBERED_RE.match(name)
+    if numbered:
+        name = numbered.group(1).strip()
+    parens = _PAREN_RE.findall(name)
+    if parens:
+        return parens[-1].strip()
+    return name if (numbered or bare_ok) else ""
+
+
+def audio_track_name(stem_type: StemType, source_name: str = "") -> str:
     if stem_type == StemType.FULL_MIX:
         return "Reference Mix"
     if stem_type == StemType.FX:
         return "FX"
+    if stem_type == StemType.OTHER:
+        return _source_label(source_name, bare_ok=True) or "Other"
     return stem_type.value.replace("_", " ").title()
 
 
-def midi_track_name(stem_type: StemType) -> str:
+def midi_track_name(stem_type: StemType, source_name: str = "") -> str:
     if stem_type == StemType.OTHER:
-        return "MIDI (Song)"
+        # A bare, song-titled MIDI file (no number, no "(Part)") is the whole song.
+        label = _source_label(source_name, bare_ok=False)
+        return f"MIDI {label}" if label else "MIDI (Song)"
     return "MIDI " + audio_track_name(stem_type)
+
+
+def dedupe_track_names(names: list[str]) -> list[str]:
+    """Make names unique by appending " 2", " 3", ... to repeats."""
+    used: set[str] = set(names)
+    seen: set[str] = set()
+    out = []
+    for name in names:
+        if name in seen:
+            n = 2
+            while f"{name} {n}" in used:
+                n += 1
+            name = f"{name} {n}"
+            used.add(name)
+        seen.add(name)
+        out.append(name)
+    return out
 
 
 def output_bundle_name(song_title: str, suffix: str) -> str:

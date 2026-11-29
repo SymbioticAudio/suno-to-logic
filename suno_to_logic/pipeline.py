@@ -202,6 +202,7 @@ def run_pipeline(
                     ProcessedFile(
                         output_path=output_path,
                         stem_type=file.stem_type,
+                        source_name=file.path.stem,
                         processing_steps=steps,
                     )
                 )
@@ -241,6 +242,7 @@ def run_pipeline(
                     ProcessedFile(
                         output_path=result.output_path,
                         stem_type=midi_file.stem_type,
+                        source_name=midi_file.path.stem,
                         processing_steps=[
                             f"tracks kept: {result.tracks_kept}",
                             f"tracks removed: {result.tracks_removed}",

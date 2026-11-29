@@ -147,7 +147,7 @@ def test_midi_notes_from_file(tmp_path):
     path = tmp_path / "n.mid"
     pm.write(str(path))
 
-    assert midi_notes_from_file(path, bpm=120, region_tick=1920) == [(960, 60, 100, 480)]
+    assert midi_notes_from_file(path, bpm=120) == [(960, 60, 100, 480)]
 
 
 def test_midi_notes_from_file_merges_sorts_and_min_length(tmp_path):
@@ -161,7 +161,7 @@ def test_midi_notes_from_file_merges_sorts_and_min_length(tmp_path):
     path = tmp_path / "m.mid"
     pm.write(str(path))
 
-    notes = midi_notes_from_file(path, bpm=120, region_tick=0)
+    notes = midi_notes_from_file(path, bpm=120)
     assert [n[1] for n in notes] == [40, 64]
     assert notes[0][3] == 1
 
@@ -340,6 +340,47 @@ def test_spec_from_manifest(tmp_path):
     assert spec.midi[0].notes == [(960, 43, 100, 960), (1920, 45, 100, 960)]
     assert {t.tick for t in spec.audio + spec.midi} == {1920}
     assert spec.markers == [(0, "Intro"), (15360, "Verse")]
+
+
+def test_spec_names_other_stems_from_source_and_dedupes(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    d = config.stems_dir
+
+    def pf(name: str, stem_type: StemType, source: str) -> ProcessedFile:
+        wav = _sine_wav(d / f"{name}.wav", seconds=0.25)
+        return ProcessedFile(output_path=wav, stem_type=stem_type, source_name=source)
+
+    manifest.stems = [
+        pf("05_other", StemType.OTHER, "5 Choir"),
+        pf("06_other", StemType.OTHER, "6 Whistle"),
+        pf("07_other", StemType.OTHER, "7 Choir"),
+        pf("08_vocals", StemType.VOCALS, "8 Vocals"),
+        pf("09_vocals", StemType.VOCALS, "9 Lead Vocal"),
+    ]
+    manifest.generated_stems = []
+    manifest.midi_files = [
+        ProcessedFile(
+            output_path=manifest.midi_files[0].output_path,
+            stem_type=StemType.OTHER, source_name="My Song (Whistle)",
+        ),
+        ProcessedFile(
+            output_path=manifest.midi_files[0].output_path,
+            stem_type=StemType.OTHER, source_name="My Song",
+        ),
+    ]
+    spec = build_session_spec(manifest, config, [])
+    assert [a.name for a in spec.audio] == ["Vocals", "Vocals 2", "Choir", "Whistle", "Choir 2"]
+    assert [m.name for m in spec.midi] == ["MIDI Whistle", "MIDI (Song)"]
+
+
+def test_spec_dedupes_across_audio_and_midi(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    manifest.stems = manifest.stems[:1]  # just the reference mix
+    manifest.generated_stems = []
+    manifest.midi_files = manifest.midi_files * 2  # two MIDI Bass parts
+    spec = build_session_spec(manifest, config, [])
+    names = [m.name for m in spec.midi] + [a.name for a in spec.audio]
+    assert names == ["MIDI Bass", "MIDI Bass 2", "Reference Mix"]
 
 
 def test_spec_falls_back_to_48k_for_unsupported_rate(tmp_path):

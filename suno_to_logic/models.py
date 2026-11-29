@@ -147,6 +147,7 @@ class ProcessedFile(BaseModel):
     output_path: Path
     stem_type: StemType
     was_generated: bool = False
+    source_name: str = ""  # original file stem, e.g. "3 Choir" or "Song (Whistle)"
     processing_steps: list[str] = Field(default_factory=list)
 
 
