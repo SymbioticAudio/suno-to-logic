@@ -1,0 +1,101 @@
+from pathlib import Path
+
+from suno_to_logic.logic_timeline import (
+    AUDIO_ORDER,
+    Placement,
+    audio_track_name,
+    compute_placement,
+    midi_track_name,
+    order_stems,
+    output_bundle_name,
+    section_markers,
+    seconds_to_ticks,
+    select_midi_variant,
+)
+from suno_to_logic.models import ProcessedFile, Section, StemType
+
+
+def test_seconds_to_ticks():
+    assert seconds_to_ticks(1.0, 120) == 1920
+    assert seconds_to_ticks(0.25, 128) == 512
+
+
+def test_placement_with_intro():
+    p = compute_placement(downbeat_time=7.0, offset_seconds=1.0, bpm=120)
+    assert (p.intro_bars, p.region_tick, p.downbeat_bar) == (3, 0, 4)
+    p = compute_placement(5.5, 0.5, 120)
+    assert (p.intro_bars, p.region_tick, p.downbeat_bar) == (3, 1920, 4)
+
+
+def test_placement_zero_intro():
+    for args in [(2.0, 2.0, 120), (1.0, 2.0, 120)]:
+        p = compute_placement(*args)
+        assert (p.intro_bars, p.region_tick, p.downbeat_bar) == (0, 0, 1)
+
+
+def _sec(label, start):
+    return Section(label=label, start_time=start, end_time=start + 1)
+
+
+def test_section_markers_offset_and_snap():
+    p = Placement(downbeat_offset_s=0.0, intro_bars=0, region_tick=1920, downbeat_bar=1)
+    out = section_markers([_sec("intro", 0.0), _sec("verse", 6.6)], 0.5, p, 120)
+    assert out == [(0, "Intro"), (15360, "Verse")]
+
+
+def test_markers_round_half_up_dedupe_sorted():
+    p = Placement(0.0, 0, 0, 1)
+    # 1920 ticks is exactly half a bar -> rounds up to 3840
+    out = section_markers([_sec("b", 1.0), _sec("a", 1.0), _sec("z", 0.0)], 0.0, p, 120)
+    assert out == [(0, "Z"), (3840, "B")]
+
+
+def test_markers_empty():
+    p = Placement(0.0, 0, 0, 1)
+    assert section_markers([], 0.0, p, 120) == []
+
+
+def test_select_midi_variant(tmp_path):
+    cleaned = tmp_path / "song.mid"
+    cleaned.write_bytes(b"")
+    assert select_midi_variant(cleaned) == cleaned
+    (tmp_path / "song.requantized.mid").write_bytes(b"")
+    assert select_midi_variant(cleaned) == tmp_path / "song.requantized.mid"
+    (tmp_path / "song.repaired.mid").write_bytes(b"")
+    assert select_midi_variant(cleaned) == tmp_path / "song.repaired.mid"
+
+
+def test_order_stems():
+    def pf(t):
+        return ProcessedFile(output_path=Path(f"{t.value}.wav"), stem_type=t)
+
+    files = [pf(StemType.DRUMS), pf(StemType.FX), pf(StemType.VOCALS), pf(StemType.BASS)]
+    assert [f.stem_type for f in order_stems(files)] == [
+        StemType.VOCALS, StemType.DRUMS, StemType.BASS, StemType.FX,
+    ]
+
+
+def test_order_stems_stable_within_type():
+    a = ProcessedFile(output_path=Path("a.wav"), stem_type=StemType.DRUMS)
+    b = ProcessedFile(output_path=Path("b.wav"), stem_type=StemType.DRUMS)
+    assert order_stems([a, b]) == [a, b]
+
+
+def test_audio_order_covers_all_types():
+    assert set(AUDIO_ORDER) == set(StemType)
+    assert len(AUDIO_ORDER) == len(set(AUDIO_ORDER))
+    assert AUDIO_ORDER[-1] == StemType.FULL_MIX
+
+
+def test_track_names():
+    assert audio_track_name(StemType.BACKING_VOCALS) == "Backing Vocals"
+    assert audio_track_name(StemType.FULL_MIX) == "Reference Mix"
+    assert audio_track_name(StemType.OTHER) == "Other"
+    assert midi_track_name(StemType.BASS) == "MIDI Bass"
+    assert midi_track_name(StemType.OTHER) == "MIDI (Song)"
+
+
+def test_output_name_sanitized():
+    assert output_bundle_name("a/b: c", ".logicx") == "a-b- c.logicx"
+    assert output_bundle_name("..x", ".logicx") == "x.logicx"
+    assert output_bundle_name("", ".logicx") == "Suno Import.logicx"
