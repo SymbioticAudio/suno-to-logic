@@ -1,5 +1,8 @@
 # Installation
 
+!!! warning "macOS only"
+    suno-to-logic supports macOS only, because Logic Pro runs only on macOS. The Linux and Windows instructions below are unsupported and kept for reference only.
+
 ## Step 1: Install Python 3.11+
 
 The preprocessor requires Python 3.11 or later.
@@ -10,13 +13,13 @@ The preprocessor requires Python 3.11 or later.
     brew install python@3.12
     ```
 
-=== "Ubuntu / Debian"
+=== "Ubuntu / Debian (unsupported)"
 
     ```bash
     sudo apt update && sudo apt install python3.12 python3.12-venv python3-pip
     ```
 
-=== "Windows"
+=== "Windows (unsupported)"
 
     Download the installer from [python.org](https://www.python.org/downloads/) and check **"Add Python to PATH"** during setup. Or use `winget`:
 
@@ -40,13 +43,13 @@ Used for audio normalization, sample-rate conversion, and format conversion.
     brew install ffmpeg
     ```
 
-=== "Ubuntu / Debian"
+=== "Ubuntu / Debian (unsupported)"
 
     ```bash
     sudo apt update && sudo apt install ffmpeg
     ```
 
-=== "Windows"
+=== "Windows (unsupported)"
 
     ```powershell
     winget install Gyan.FFmpeg
@@ -64,7 +67,7 @@ ffmpeg -version
 
 Install [uv](https://docs.astral.sh/uv/) to manage the virtualenv, dependencies, and commands.
 
-=== "macOS / Linux"
+=== "macOS"
 
     ```bash
     curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -76,7 +79,7 @@ Install [uv](https://docs.astral.sh/uv/) to manage the virtualenv, dependencies,
     brew install uv
     ```
 
-=== "Windows"
+=== "Windows (unsupported)"
 
     ```powershell
     winget install astral-sh.uv

@@ -44,9 +44,10 @@ class SunoPrepConfig(BaseModel):
     bpm_override: Optional[float] = None  # manual BPM, bypasses detection
     snap_bpm: bool = False  # round detected BPM to nearest integer
     align_downbeat: bool = True  # backward-compat: when True, apply alignment per align_mode
-    # "silence" (default): trim leading silence only — preserves intro audio.
-    #   Drums lock to nearest bar via warp markers.
-    # "downbeat": trim to first detected downbeat — drums land on bar 1.1.1.
+    # "silence" (default): trim leading silence only — preserves intro audio. The
+    #   Logic export places the region so the first downbeat lands on a bar line,
+    #   with the intro in the bars before it.
+    # "downbeat": trim to the first detected downbeat — the downbeat lands on bar 1.
     #   Discards intro audio that came before the drums (often 5-15s of pad/vocals).
     # "none": no trim, no shift.
     align_mode: str = "silence"

@@ -21,6 +21,7 @@ import mido
 from ..logic_timeline import PPQ
 from .export_logicx import SessionSpec, to_pcm24
 
+
 def ticks_to_samples(tick: int, bpm: float, sample_rate: int) -> int:
     return round(tick / PPQ * 60 / bpm * sample_rate)
 

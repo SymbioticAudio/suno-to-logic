@@ -15,11 +15,11 @@ cd suno-to-logic
 ### 2. Development install
 
 ```bash
-uv sync --group dev --extra tui
+uv sync --extra tui --extra aaf   # the dev group (pytest) is installed by default
 
 # Optional: install CPU stem-separation stack too
 uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-uv sync --group dev --extra tui --extra separation
+uv sync --extra tui --extra aaf --extra separation
 ```
 
 ### 3. Verify
