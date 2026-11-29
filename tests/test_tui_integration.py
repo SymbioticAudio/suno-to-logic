@@ -403,3 +403,29 @@ async def test_processing_screen_updates_step_rows(project_dir: Path):
 
             assert str(table.get_cell(row_key, proc_screen._step_column_keys["status"])) == "[ok]"
             assert str(table.get_cell(row_key, proc_screen._step_column_keys["detail"])) == "4 audio, 1 MIDI"
+
+
+@pytest.mark.asyncio
+async def test_tui_logic_export_options(project_dir: Path):
+    """Logic export controls map onto SunoPrepConfig."""
+    from textual.widgets import Checkbox, Select
+
+    app = SunoPrepTUI()
+    async with app.run_test(size=(120, 40)):
+        app.query_one("#source-dir").value = str(project_dir)
+
+        config = app._build_config()
+        assert config.export_logic is False
+        assert config.export_format == "logicx"
+        assert config.lossless is False
+
+        app.query_one("#export-logic", Checkbox).value = True
+        config = app._build_config()
+        assert config.export_logic is True
+        assert config.export_format == "logicx"
+
+        app.query_one("#export-format", Select).value = "aaf"
+        app.query_one("#alac", Checkbox).value = True
+        config = app._build_config()
+        assert config.export_format == "aaf"
+        assert config.lossless is True

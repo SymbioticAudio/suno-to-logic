@@ -109,6 +109,15 @@ TOOLTIPS: dict[str, str] = {
     "force": (
         "Overwrite existing output files without prompting."
     ),
+    "export-logic": (
+        "Generate a Logic Pro project (.logicx) from the processed stems and MIDI."
+    ),
+    "export-format": (
+        "Logic export format: logicx (project package) or aaf (interchange file)."
+    ),
+    "alac": (
+        "Encode exported audio as lossless ALAC instead of the default format."
+    ),
     "separate-missing": (
         "Run AI stem separation (Demucs) on the full mix "
         "to generate missing stems. Requires separation backend."
@@ -638,6 +647,10 @@ class SunoPrepTUI(App):
                 yield Checkbox("Skip Existing", id="skip-existing")
                 yield Checkbox("Force", id="force")
                 yield Checkbox("Separate Missing", id="separate-missing")
+                yield Checkbox(
+                    "Generate a Logic Pro project (.logicx)", id="export-logic"
+                )
+                yield Checkbox("ALAC", id="alac")
 
             # Advanced features
             yield Rule(classes="section-rule")
@@ -662,6 +675,14 @@ class SunoPrepTUI(App):
                         ]],
                         value="light",
                         id="requantize-mode",
+                        allow_blank=False,
+                    )
+                with Vertical(classes="phase2-field"):
+                    yield Label("Export Format:")
+                    yield Select(
+                        [("logicx", "logicx"), ("aaf", "aaf")],
+                        value="logicx",
+                        id="export-format",
                         allow_blank=False,
                     )
 
@@ -886,6 +907,9 @@ class SunoPrepTUI(App):
             requantize_mode=str(self.query_one("#requantize-mode", Select).value),
             reseparate=self.query_one("#reseparate", Checkbox).value,
             apply_features=self.query_one("#apply-features", Checkbox).value,
+            export_logic=self.query_one("#export-logic", Checkbox).value,
+            export_format=str(self.query_one("#export-format", Select).value),
+            lossless=self.query_one("#alac", Checkbox).value,
         )
 
     def _on_processing_done(self, output_dir: Path | None) -> None:
