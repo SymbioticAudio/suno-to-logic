@@ -72,6 +72,8 @@ def order_stems(files: list[ProcessedFile]) -> list[ProcessedFile]:
 def audio_track_name(stem_type: StemType) -> str:
     if stem_type == StemType.FULL_MIX:
         return "Reference Mix"
+    if stem_type == StemType.FX:
+        return "FX"
     return stem_type.value.replace("_", " ").title()
 
 

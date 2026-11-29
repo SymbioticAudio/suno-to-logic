@@ -99,3 +99,28 @@ def test_output_name_sanitized():
     assert output_bundle_name("a/b: c", ".logicx") == "a-b- c.logicx"
     assert output_bundle_name("..x", ".logicx") == "x.logicx"
     assert output_bundle_name("", ".logicx") == "Suno Import.logicx"
+
+
+def test_track_names_all_types():
+    expected = {
+        StemType.DRUMS: "Drums", StemType.BASS: "Bass", StemType.VOCALS: "Vocals",
+        StemType.BACKING_VOCALS: "Backing Vocals", StemType.SYNTH: "Synth",
+        StemType.FX: "FX", StemType.PERCUSSION: "Percussion", StemType.SAMPLE: "Sample",
+        StemType.GUITAR: "Guitar", StemType.STRINGS: "Strings", StemType.BRASS: "Brass",
+        StemType.WOODWINDS: "Woodwinds", StemType.KEYBOARD: "Keyboard",
+        StemType.PIANO: "Piano", StemType.ORGAN: "Organ", StemType.PAD: "Pad",
+        StemType.LEAD: "Lead", StemType.FULL_MIX: "Reference Mix", StemType.OTHER: "Other",
+    }
+    assert set(expected) == set(StemType)
+    for t, name in expected.items():
+        assert audio_track_name(t) == name
+    assert midi_track_name(StemType.FX) == "MIDI FX"
+
+
+def test_placement_exact_bar_intro():
+    p = compute_placement(2.0, 0.0, 120)
+    assert (p.intro_bars, p.region_tick, p.downbeat_bar) == (1, 0, 2)
+
+
+def test_output_name_control_chars():
+    assert output_bundle_name("a\\b\x07c", ".logicx") == "a-b-c.logicx"
