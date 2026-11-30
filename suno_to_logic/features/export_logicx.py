@@ -1,0 +1,460 @@
+"""Write a native Logic Pro `.logicx` session via the `logicx` library."""
+
+from __future__ import annotations
+
+import json
+import plistlib
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import logicx
+import numpy as np
+import pretty_midi
+import soundfile as sf
+from logicx import ProjectData
+
+from ..config import SunoPrepConfig
+from ..logic_timeline import (
+    BAR_TICKS,
+    PPQ,
+    Placement,
+    audio_track_name,
+    compute_placement,
+    dedupe_track_names,
+    midi_track_name,
+    order_stems,
+    output_bundle_name,
+    section_markers,
+    seconds_to_ticks,
+    select_midi_variant,
+)
+from ..models import (
+    FeatureInvocation,
+    LogicExportResult,
+    ProcessingManifest,
+    Section,
+    SectionDetectionResult,
+)
+from ..reporting import write_json_report
+
+Note = tuple[int, int, int, int]  # (tick, pitch, velocity, length) @ 960 PPQ
+
+SUPPORTED_SAMPLE_RATES = (44100, 48000)  # the rates logicx/Logic are validated at
+
+
+@dataclass
+class AudioTrackSpec:
+    name: str
+    wav: Path
+    tick: int
+
+
+@dataclass
+class MidiTrackSpec:
+    name: str
+    notes: list[Note]
+    tick: int
+
+
+@dataclass
+class SessionSpec:
+    bpm: float
+    sample_rate: int
+    audio: list[AudioTrackSpec]
+    midi: list[MidiTrackSpec]
+    markers: list[tuple[int, str]]
+
+
+def to_pcm24(src: Path, dst: Path, sample_rate: int) -> Path:
+    """Write `src` as a 24-bit PCM WAV at `sample_rate` (logicx reads PCM only).
+
+    Resampling goes through ffmpeg into a temporary float file; the final file is
+    always written by soundfile, which emits a plain PCM fmt chunk (format tag 1)
+    rather than ffmpeg's WAVE_FORMAT_EXTENSIBLE, which stdlib `wave` can't read
+    before Python 3.12.
+    """
+    if sf.info(src).samplerate == sample_rate:
+        data, sr = sf.read(src, always_2d=True)
+        sf.write(dst, data, sr, subtype="PCM_24")
+        return dst
+    if shutil.which("ffmpeg") is None:
+        raise RuntimeError("ffmpeg not found on PATH — required to resample audio")
+    with tempfile.TemporaryDirectory(prefix="suno-to-logic-rs-") as tmp:
+        resampled = Path(tmp) / "resampled.wav"
+        proc = subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+             "-ar", str(sample_rate), "-c:a", "pcm_f32le", str(resampled)],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"ffmpeg resample failed: {proc.stderr.strip()}")
+        data, sr = sf.read(resampled, always_2d=True)
+    sf.write(dst, data, sr, subtype="PCM_24")
+    return dst
+
+
+def midi_notes_from_file(path: Path, bpm: float) -> list[Note]:
+    """All instruments' notes as region-relative ticks.
+
+    MIDI time 0 corresponds to sample 0 of the trimmed audio, which is where the
+    region starts, so note times map to region-relative ticks directly.
+    """
+    pm = pretty_midi.PrettyMIDI(str(path))
+    notes = []
+    for inst in pm.instruments:
+        for n in inst.notes:
+            start = seconds_to_ticks(n.start, bpm)
+            length = max(1, seconds_to_ticks(n.end, bpm) - start)
+            notes.append((start, n.pitch, n.velocity, length))
+    return sorted(notes)
+
+
+def _project_data_path(bundle: Path) -> Path:
+    return bundle / "Alternatives" / "000" / "ProjectData"
+
+
+def build_logicx(spec: SessionSpec, out_bundle: Path, *, lossless: bool = False) -> Path:
+    out_bundle = Path(out_bundle)
+    if out_bundle.exists():
+        raise FileExistsError(f"refusing to overwrite {out_bundle}")
+    if spec.sample_rate not in SUPPORTED_SAMPLE_RATES:
+        raise ValueError(
+            f"unsupported sample rate {spec.sample_rate}; use one of {SUPPORTED_SAMPLE_RATES}"
+        )
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="suno-to-logic-") as tmp_dir:
+            tmp = Path(tmp_dir)
+            wavs = []
+            for i, a in enumerate(spec.audio):
+                # The region takes the wav's stem as its name; a subdir per track keeps
+                # same-named tracks from clobbering each other.
+                (tmp / str(i)).mkdir()
+                wavs.append(to_pcm24(a.wav, tmp / str(i) / f"{a.name}.wav", spec.sample_rate))
+            logicx.synthesize_av_region_bundle(
+                None, out_bundle,
+                instruments=len(spec.midi),
+                audio=len(spec.audio),
+                audio_regions=[(i + 1, wav, a.tick) for i, (a, wav) in enumerate(zip(spec.audio, wavs))],
+                midi_regions=[(i + 1, m.notes, m.tick, m.name) for i, m in enumerate(spec.midi)],
+                inst_names=[m.name for m in spec.midi],
+                audio_names=[a.name for a in spec.audio],
+                drummer=False,
+                verbose=False,
+            )
+        _apply_session_maps(spec, out_bundle)
+        if lossless:
+            logicx.convert_bundle_to_alac(out_bundle, verbose=False)
+    except BaseException:
+        shutil.rmtree(out_bundle, ignore_errors=True)
+        raise
+    return out_bundle
+
+
+def _apply_session_maps(spec: SessionSpec, bundle: Path) -> None:
+    pd_path = _project_data_path(bundle)
+    pd = ProjectData.parse(pd_path.read_bytes())
+    pd.set_tempo(spec.bpm)
+    pd.set_meter_map([(0, 4, 4)])
+    if spec.markers:
+        pd.set_markers(spec.markers)
+    pd_path.write_bytes(pd.serialize())
+
+    md_path = bundle / "Alternatives" / "000" / "MetaData.plist"
+    md = plistlib.loads(md_path.read_bytes())
+    md["BeatsPerMinute"] = float(spec.bpm)
+    md_path.write_bytes(plistlib.dumps(md, fmt=plistlib.FMT_BINARY))
+
+
+def read_back(bundle: Path) -> dict:
+    return logicx.session_model(ProjectData.parse(_project_data_path(Path(bundle)).read_bytes()))
+
+
+SMOKE_BUNDLE_NAME = "suno-to-logic smoke.logicx"
+
+
+def build_smoke(out_dir: Path) -> Path:
+    """A 4-bar 120 BPM click + matching quarter-note MIDI, for checking Logic opens it."""
+    bpm, sr, beats = 120, 48000, 16
+    samples_per_beat = int(sr * 60 / bpm)
+    click_len = int(sr * 0.03)
+    t = np.arange(click_len) / sr
+    click = (0.8 * np.sin(2 * np.pi * 1000 * t) * np.exp(-t * 150)).astype(np.float32)
+    mono = np.zeros(samples_per_beat * beats, dtype=np.float32)
+    for b in range(beats):
+        mono[b * samples_per_beat:b * samples_per_beat + click_len] = click
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="suno-to-logic-smoke-") as tmp:
+        wav = Path(tmp) / "click.wav"
+        sf.write(wav, np.column_stack([mono, mono]), sr, subtype="PCM_24")
+        spec = SessionSpec(
+            bpm=bpm,
+            sample_rate=sr,
+            audio=[AudioTrackSpec(name="Smoke Audio", wav=wav, tick=0)],
+            midi=[MidiTrackSpec(
+                name="Smoke MIDI",
+                notes=[(b * PPQ, 60, 100, PPQ) for b in range(beats)],
+                tick=0,
+            )],
+            markers=[(0, "Start"), (2 * BAR_TICKS, "Bar 3")],
+        )
+        return build_logicx(spec, out_dir / SMOKE_BUNDLE_NAME)
+
+
+# --- Processed song -> Logic project ---
+
+DEFAULT_SAMPLE_RATE = 48000
+
+
+MIDI_VARIANT_FEATURES = ("repair_midi", "requantize_midi")
+
+
+def _run_outputs(manifest: ProcessingManifest, features: tuple[str, ...]) -> set[Path]:
+    """Output files that this run's invocations of `features` wrote."""
+    return {
+        Path(p)
+        for inv in manifest.features_invoked
+        if inv.feature in features
+        for p in inv.output_files
+    }
+
+
+def load_sections(config: SunoPrepConfig, manifest: ProcessingManifest) -> list[Section]:
+    """Sections from `reports/sections.json` if this run detected sections, else none.
+
+    A sections.json left over from an earlier run is ignored.
+    """
+    if not any(inv.feature == "detect_sections" for inv in manifest.features_invoked):
+        return []
+    path = config.reports_dir / "sections.json"
+    if not path.exists():
+        return []
+    return SectionDetectionResult.model_validate_json(path.read_text()).sections
+
+
+def _export_sample_rate(manifest: ProcessingManifest) -> int:
+    if manifest.target_sr in SUPPORTED_SAMPLE_RATES:
+        return manifest.target_sr
+    return DEFAULT_SAMPLE_RATE
+
+
+def build_session_spec(
+    manifest: ProcessingManifest, config: SunoPrepConfig, sections: list[Section]
+) -> SessionSpec:
+    if manifest.bpm is None:
+        raise ValueError("no BPM in manifest; cannot place regions on the bar grid")
+    bpm = manifest.bpm
+    offset = manifest.offset_seconds or 0.0
+    placement = compute_placement(manifest.downbeat_time, offset, bpm)
+    tick = placement.region_tick
+
+    # Generated stems only fill stem types the originals don't already cover. The
+    # pipeline trims them by the same offset as the originals, so they share `tick`.
+    files = list(manifest.stems)
+    present = {f.stem_type for f in files}
+    for g in manifest.generated_stems:
+        if g.stem_type not in present:
+            files.append(g)
+            present.add(g.stem_type)
+
+    produced = _run_outputs(manifest, MIDI_VARIANT_FEATURES)
+    audio_files = order_stems(files)
+    # Logic shows MIDI tracks above audio; de-duplicate names across the session.
+    names = dedupe_track_names(
+        [midi_track_name(f.stem_type, f.source_name) for f in manifest.midi_files]
+        + [audio_track_name(f.stem_type, f.source_name) for f in audio_files]
+    )
+    midi_names, audio_names = names[:len(manifest.midi_files)], names[len(manifest.midi_files):]
+    return SessionSpec(
+        bpm=bpm,
+        sample_rate=_export_sample_rate(manifest),
+        audio=[
+            AudioTrackSpec(name=name, wav=f.output_path, tick=tick)
+            for name, f in zip(audio_names, audio_files)
+        ],
+        midi=[
+            MidiTrackSpec(
+                name=name,
+                notes=midi_notes_from_file(select_midi_variant(f.output_path, produced), bpm),
+                tick=tick,
+            )
+            for name, f in zip(midi_names, manifest.midi_files)
+        ],
+        markers=section_markers(sections, offset, placement, bpm),
+    )
+
+
+EXPORT_FORMATS = ("logicx", "aaf")
+
+
+def export_targets(song_title: str, config: SunoPrepConfig) -> list[Path]:
+    """The files/bundle an export of `song_title` would write, primary output first."""
+    out_dir = config.resolved_output_dir
+    if config.export_format == "aaf":
+        return [
+            out_dir / output_bundle_name(song_title, ".aaf"),
+            out_dir / output_bundle_name(song_title, " (Logic).mid"),
+        ]
+    return [out_dir / output_bundle_name(song_title, ".logicx")]
+
+
+class ExportTargetExistsError(FileExistsError):
+    """An export target already exists and --force was not given."""
+
+
+def check_export_targets(song_title: str, config: SunoPrepConfig) -> None:
+    """Pre-flight for `process --export-logic`: refuse early, before any processing,
+    if an export target already exists and --force wasn't given."""
+    if config.force:
+        return
+    existing = [p for p in export_targets(song_title, config) if p.exists() or p.is_symlink()]
+    if existing:
+        names = ", ".join(str(p) for p in existing)
+        raise ExportTargetExistsError(
+            f"{names} already exists; pass --force to overwrite it"
+        )
+
+
+def _clear_existing_bundle(bundle: Path, config: SunoPrepConfig) -> None:
+    """Make way for `bundle`: refuse without --force, and only ever delete our own bundles."""
+    if not (bundle.exists() or bundle.is_symlink()):
+        return
+    if not config.force:
+        raise FileExistsError(f"{bundle} already exists; pass --force to overwrite it")
+    out_root = config.resolved_output_dir.resolve()
+    resolved = bundle.resolve()
+    if (
+        bundle.is_symlink()
+        or not bundle.is_dir()
+        or not resolved.name.endswith(".logicx")
+        or not resolved.is_relative_to(out_root)
+    ):
+        raise FileExistsError(
+            f"refusing to remove {bundle}: not a .logicx bundle inside {out_root}"
+        )
+    shutil.rmtree(bundle)
+
+
+def _clear_existing_files(paths: list[Path], config: SunoPrepConfig) -> None:
+    """AAF-path counterpart of `_clear_existing_bundle`: refuse without --force
+    if any output exists; with --force, remove them (regular files/links only)."""
+    existing = [p for p in paths if p.exists() or p.is_symlink()]
+    if not existing:
+        return
+    if not config.force:
+        names = ", ".join(str(p) for p in existing)
+        raise FileExistsError(f"{names} already exists; pass --force to overwrite")
+    for p in existing:
+        if p.is_dir() and not p.is_symlink():
+            raise FileExistsError(f"refusing to remove {p}: it is a directory")
+    for p in existing:
+        p.unlink()
+
+
+def _run_export_aaf(
+    manifest: ProcessingManifest,
+    config: SunoPrepConfig,
+    spec: SessionSpec,
+    placement: Placement,
+    invocation: FeatureInvocation,
+) -> tuple[LogicExportResult, FeatureInvocation]:
+    from .export_aaf import write_aaf, write_logic_midi
+
+    if config.lossless:
+        invocation.warnings.append(
+            "ALAC (--alac/lossless) does not apply to AAF export; writing 24-bit PCM WAVs"
+        )
+    aaf_path, midi_path = export_targets(manifest.song_title, config)
+    result = LogicExportResult(
+        format="aaf",
+        audio_tracks=len(spec.audio),
+        midi_tracks=len(spec.midi),
+        markers=len(spec.markers),
+        bpm_set=spec.bpm,
+        downbeat_bar=placement.downbeat_bar,
+    )
+
+    _clear_existing_files([aaf_path, midi_path], config)
+    write_logic_midi(spec, midi_path, title=manifest.song_title)
+    try:
+        result.output_path = write_aaf(spec, aaf_path)
+    except BaseException:
+        midi_path.unlink(missing_ok=True)
+        raise
+    invocation.output_files += [aaf_path, midi_path]
+
+    write_json_report(json.loads(result.model_dump_json()), "logic_export.json", config)
+    invocation.output_files.append(config.reports_dir / "logic_export.json")
+
+    invocation.recommendation = (
+        f"Exported {result.audio_tracks} audio tracks -> {aaf_path.name} and "
+        f"{result.midi_tracks} MIDI tracks + tempo/markers -> {midi_path.name}, "
+        f"BPM={result.bpm_set}, downbeat at bar {result.downbeat_bar}. "
+        f"In Logic, import the MIDI file first, then the AAF."
+    )
+    return result, invocation
+
+
+def run_export_logic(
+    manifest: ProcessingManifest,
+    config: SunoPrepConfig,
+) -> tuple[LogicExportResult, FeatureInvocation]:
+    """Entry point for export-logic feature."""
+    invocation = FeatureInvocation(feature="export_logic", mode="apply")
+
+    try:
+        if config.export_format not in EXPORT_FORMATS:
+            raise ValueError(f"unknown export format {config.export_format!r}")
+        if manifest.bpm is None:
+            raise ValueError("no BPM in manifest; cannot place regions on the bar grid")
+        if manifest.target_sr not in SUPPORTED_SAMPLE_RATES:
+            invocation.warnings.append(
+                f"target sample rate {manifest.target_sr} is not supported by Logic export; "
+                f"resampling to {DEFAULT_SAMPLE_RATE}"
+            )
+
+        if config.dry_run:
+            # Processed files don't exist in a dry run, so don't build the spec.
+            names = " + ".join(p.name for p in export_targets(manifest.song_title, config))
+            invocation.recommendation = f"Would export {names} (dry run)"
+            return LogicExportResult(format=config.export_format, bpm_set=manifest.bpm), invocation
+
+        spec = build_session_spec(manifest, config, load_sections(config, manifest))
+        placement = compute_placement(
+            manifest.downbeat_time, manifest.offset_seconds or 0.0, manifest.bpm
+        )
+        if config.export_format == "aaf":
+            return _run_export_aaf(manifest, config, spec, placement, invocation)
+
+        (bundle,) = export_targets(manifest.song_title, config)
+        result = LogicExportResult(
+            format="logicx",
+            audio_tracks=len(spec.audio),
+            midi_tracks=len(spec.midi),
+            markers=len(spec.markers),
+            bpm_set=spec.bpm,
+            downbeat_bar=placement.downbeat_bar,
+        )
+
+        _clear_existing_bundle(bundle, config)
+        result.output_path = build_logicx(spec, bundle, lossless=config.lossless)
+        invocation.output_files.append(result.output_path)
+
+        write_json_report(json.loads(result.model_dump_json()), "logic_export.json", config)
+        invocation.output_files.append(config.reports_dir / "logic_export.json")
+
+        invocation.recommendation = (
+            f"Exported {result.audio_tracks} audio + {result.midi_tracks} MIDI tracks, "
+            f"BPM={result.bpm_set}, downbeat at bar {result.downbeat_bar} "
+            f"-> {result.output_path.name}"
+        )
+    except Exception as e:
+        invocation.warnings.append(f"export-logic failed: {e}")
+        result = LogicExportResult(format=config.export_format)
+
+    return result, invocation
