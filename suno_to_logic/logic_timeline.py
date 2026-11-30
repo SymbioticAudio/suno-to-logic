@@ -84,6 +84,39 @@ def order_stems(files: list[ProcessedFile]) -> list[ProcessedFile]:
     return sorted(files, key=lambda f: rank[f.stem_type])
 
 
+# Types whose MIDI part and audio stem needn't be the same part ("MIDI (Song)" vs a
+# "Choir" stem), or that never carry MIDI; they are never put side by side as a pair.
+_UNPAIRED_TYPES = {StemType.OTHER, StemType.FX, StemType.SAMPLE, StemType.FULL_MIX}
+
+
+def logic_track_layout(
+    audio_files: list[ProcessedFile], midi_files: list[ProcessedFile]
+) -> tuple[list[ProcessedFile], list[ProcessedFile]]:
+    """(MIDI order, audio order) for the .logicx writer.
+
+    The writer can only produce rows as: one instrument track, one audio track, then
+    the remaining instrument tracks, then the remaining audio tracks. So rows 1-2 hold
+    the first canonical type that has both a MIDI part and an audio stem (falling back
+    to the first of each), and the rest follow in canonical order (Reference Mix last).
+    """
+    midi, audio = order_stems(midi_files), order_stems(audio_files)
+    audio_types = {f.stem_type for f in audio}
+    pair = next(
+        (f.stem_type for f in midi
+         if f.stem_type in audio_types and f.stem_type not in _UNPAIRED_TYPES),
+        None,
+    )
+    if pair is not None:
+        midi = _move_first_of_type_to_front(midi, pair)
+        audio = _move_first_of_type_to_front(audio, pair)
+    return midi, audio
+
+
+def _move_first_of_type_to_front(files: list[ProcessedFile], t: StemType) -> list[ProcessedFile]:
+    i = next(i for i, f in enumerate(files) if f.stem_type == t)
+    return [files[i], *files[:i], *files[i + 1:]]
+
+
 _NUMBERED_RE = re.compile(r"^\d+\s+(.+)$")
 _PAREN_RE = re.compile(r"\(([^()]+)\)")
 

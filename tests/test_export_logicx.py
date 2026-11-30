@@ -148,13 +148,12 @@ def test_each_region_on_its_own_named_track(tmp_path):
     assert len(_track_contents(out)) == 6
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "row order: the mixed base's own audio track is arrange row 2 and logicx has no "
-    "Logic-validated way to reorder arrange rows; see task-10 report"))
-def test_midi_tracks_come_before_audio_tracks(tmp_path):
+def test_writer_rows_follow_spec_order(tmp_path):
+    # The writer's fixed layout: MIDI 1, audio 1, the other MIDI tracks, the other audio.
     out = build_logicx(_three_by_three_spec(tmp_path), tmp_path / "order.logicx")
-    assert [name for name, _ in _track_contents(out)] == [
-        "MIDI Vocals", "MIDI Drums", "MIDI Bass", "Vocals", "Drums", "Bass",
+    assert _track_contents(out) == [
+        ("MIDI Vocals", [1]), ("Vocals", ["Vocals"]), ("MIDI Drums", [2]),
+        ("MIDI Bass", [3]), ("Drums", ["Drums"]), ("Bass", ["Bass"]),
     ]
 
 
@@ -174,6 +173,18 @@ def test_build_audio_only(tmp_path):
     model = read_back(out)
     assert len(model["audio_regions"]) == 1
     assert _midi_regions_with_notes(model) == []
+    # logicx can't delete tracks: the base's instrument track stays, empty.
+    assert _track_contents(out) == [("Inst 1", []), ("Vocals", ["Vocals"])]
+
+
+def test_build_midi_only_keeps_empty_base_audio_track(tmp_path):
+    spec = SessionSpec(
+        bpm=120, sample_rate=SR, audio=[],
+        midi=[MidiTrackSpec(name="MIDI Bass", notes=[(0, 36, 100, 480)], tick=0)],
+        markers=[],
+    )
+    out = build_logicx(spec, tmp_path / "midi.logicx")
+    assert _track_contents(out) == [("MIDI Bass", [1]), ("Audio 1", [])]
 
 
 def test_build_without_markers(tmp_path):
@@ -419,7 +430,8 @@ def test_spec_from_manifest(tmp_path):
     assert spec.bpm == 120.0
     assert spec.sample_rate == 48000
     # Generated vocals are dropped (vocals already present); generated guitar fills a gap.
-    assert [a.name for a in spec.audio] == ["Vocals", "Drums", "Bass", "Guitar", "Reference Mix"]
+    # Bass has both MIDI and audio, so its audio pairs with the MIDI track (rows 1-2).
+    assert [a.name for a in spec.audio] == ["Bass", "Vocals", "Drums", "Guitar", "Reference Mix"]
     assert spec.audio[-1].wav == config.stems_dir / "full_mix.wav"
     # Generated stems are placed from their trimmed copies, at the shared tick.
     assert spec.audio[3].wav == config.generated_stems_dir / "aligned" / "01_guitar.wav"
@@ -492,7 +504,7 @@ def test_run_export_logic_writes_bundle_and_report(tmp_path):
     assert model["initial_bpm"] == 120.0
     assert model["markers"] == [(0, "Intro"), (15360, "Verse")]
     audio = sorted(model["audio_regions"], key=lambda r: r["track"])
-    assert [r["name"] for r in audio] == ["Vocals", "Drums", "Bass", "Guitar", "Reference Mix"]
+    assert [r["name"] for r in audio] == ["Bass", "Vocals", "Drums", "Guitar", "Reference Mix"]
     assert all(r["position_tick"] == 1920 for r in audio)
     (midi,) = _midi_regions_with_notes(model)
     assert midi["position_tick"] == 1920
@@ -809,3 +821,63 @@ def test_aaf_export_uses_tempo_map(tmp_path):
     conductor = mido.MidiFile(str(config.resolved_output_dir / MIDI_NAME)).tracks[0]
     tempos = [m for m in conductor if m.type == "set_tempo"]
     assert len(tempos) == len(report["tempo_points"]) > 1
+
+
+def _layout_song(root: Path, audio_types, midi_parts) -> tuple[ProcessingManifest, SunoPrepConfig]:
+    """A minimal processed song: one stem per audio type; MIDI parts as (type, note count)."""
+    config = SunoPrepConfig(source_dir=root)
+    config.ensure_output_dirs()
+    stems = [
+        ProcessedFile(output_path=_sine_wav(config.stems_dir / f"{t.value}.wav", seconds=0.25),
+                      stem_type=t)
+        for t in audio_types
+    ]
+    midi = [
+        ProcessedFile(
+            output_path=_write_midi(config.midi_dir / f"{t.value}.mid",
+                                    [(60, j * 0.25, j * 0.25 + 0.1) for j in range(n)]),
+            stem_type=t,
+        )
+        for t, n in midi_parts
+    ]
+    manifest = ProcessingManifest(
+        song_title=SONG_TITLE, bpm=120.0, offset_seconds=0.0, downbeat_time=0.0,
+        target_sr=48000, constant_tempo=True, stems=stems, midi_files=midi,
+    )
+    return manifest, config
+
+
+def test_export_pairs_first_matching_type_on_rows_1_and_2(tmp_path):
+    S = StemType
+    # Backing Vocals has MIDI only, so the first type with both is Drums (2nd MIDI part).
+    manifest, config = _layout_song(
+        tmp_path,
+        [S.BASS, S.VOCALS, S.DRUMS],
+        [(S.BASS, 3), (S.BACKING_VOCALS, 1), (S.DRUMS, 2)],
+    )
+    result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == []
+
+    assert _track_contents(result.output_path) == [
+        ("MIDI Drums", [2]), ("Drums", ["Drums"]),
+        ("MIDI Backing Vocals", [1]), ("MIDI Bass", [3]),
+        ("Vocals", ["Vocals"]), ("Bass", ["Bass"]),
+    ]
+
+
+def test_export_without_midi_warns_about_empty_instrument_track(tmp_path):
+    manifest, config = _layout_song(tmp_path, [StemType.VOCALS], [])
+    _result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == [
+        "No MIDI parts: Logic project keeps an empty instrument track 'Inst 1' "
+        "(the writer cannot delete tracks)"
+    ]
+
+
+def test_export_without_audio_warns_about_empty_audio_track(tmp_path):
+    manifest, config = _layout_song(tmp_path, [], [(StemType.BASS, 1)])
+    _result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == [
+        "No audio stems: Logic project keeps an empty audio track 'Audio 1' "
+        "(the writer cannot delete tracks)"
+    ]

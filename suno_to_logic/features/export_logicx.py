@@ -24,8 +24,8 @@ from ..logic_timeline import (
     audio_track_name,
     compute_placement,
     dedupe_track_names,
+    logic_track_layout,
     midi_track_name,
-    order_stems,
     output_bundle_name,
     section_markers,
     select_midi_variant,
@@ -151,7 +151,8 @@ def build_logicx(spec: SessionSpec, out_bundle: Path, *, lossless: bool = False)
             # The embedded mixed base already holds one instrument and one audio track,
             # and logicx's 1-based region ordinals count them. Use each base track as our
             # first track of its kind and synthesize only the rest, so ordinal i is the
-            # track we name i and no unnamed "Inst 1"/"Audio 1" is left over.
+            # track we name i. A kind with no parts leaves its base track empty (logicx
+            # can't delete tracks); `leftover_base_track_warnings` reports that.
             logicx.synthesize_av_region_bundle(
                 None, out_bundle,
                 instruments=max(0, len(spec.midi) - BASE_INSTRUMENT_TRACKS),
@@ -186,6 +187,18 @@ def _name_base_tracks(spec: SessionSpec, pd: ProjectData) -> None:
         logicx.projectdata.set_track_name(pd, _BASE_INST_SLOT, spec.midi[0].name)
     if spec.audio:
         logicx.projectdata.set_track_name(pd, _BASE_AUDIO_SLOT, spec.audio[0].name)
+
+
+def leftover_base_track_warnings(spec: SessionSpec) -> list[str]:
+    """The base track a build leaves empty when it has no part of that kind."""
+    out = []
+    if not spec.midi:
+        out.append("No MIDI parts: Logic project keeps an empty instrument track 'Inst 1' "
+                   "(the writer cannot delete tracks)")
+    if not spec.audio:
+        out.append("No audio stems: Logic project keeps an empty audio track 'Audio 1' "
+                   "(the writer cannot delete tracks)")
+    return out
 
 
 def _apply_session_maps(spec: SessionSpec, bundle: Path) -> None:
@@ -318,13 +331,15 @@ def build_session_spec(
             present.add(g.stem_type)
 
     produced = _run_outputs(manifest, MIDI_VARIANT_FEATURES)
-    audio_files = order_stems(files)
-    # Logic shows MIDI tracks above audio; de-duplicate names across the session.
+    # The .logicx writer's rows are: MIDI 1, audio 1, the other MIDI tracks, then the
+    # other audio tracks; `logic_track_layout` makes rows 1-2 a matching pair.
+    midi_files, audio_files = logic_track_layout(files, manifest.midi_files)
+    # De-duplicate names across the session.
     names = dedupe_track_names(
-        [midi_track_name(f.stem_type, f.source_name) for f in manifest.midi_files]
+        [midi_track_name(f.stem_type, f.source_name) for f in midi_files]
         + [audio_track_name(f.stem_type, f.source_name) for f in audio_files]
     )
-    midi_names, audio_names = names[:len(manifest.midi_files)], names[len(manifest.midi_files):]
+    midi_names, audio_names = names[:len(midi_files)], names[len(midi_files):]
     return SessionSpec(
         bpm=tempo_map.first_bpm,
         tempo_map=tempo_map,
@@ -341,7 +356,7 @@ def build_session_spec(
                 ),
                 tick=tick,
             )
-            for name, f in zip(midi_names, manifest.midi_files)
+            for name, f in zip(midi_names, midi_files)
         ],
         markers=section_markers(sections, offset, placement, tempo_map),
     )
@@ -517,6 +532,7 @@ def run_export_logic(
 
         _clear_existing_bundle(bundle, config)
         result.output_path = build_logicx(spec, bundle, lossless=config.lossless)
+        invocation.warnings += leftover_base_track_warnings(spec)
         invocation.output_files.append(result.output_path)
 
         write_json_report(json.loads(result.model_dump_json()), "logic_export.json", config)
