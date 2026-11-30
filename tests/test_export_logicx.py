@@ -210,7 +210,7 @@ def test_midi_notes_from_file(tmp_path):
     path = tmp_path / "n.mid"
     pm.write(str(path))
 
-    assert midi_notes_from_file(path, bpm=120) == [(960, 60, 100, 480)]
+    assert midi_notes_from_file(path, 120) == [(960, 60, 100, 480)]
 
 
 def test_midi_notes_from_file_merges_sorts_and_min_length(tmp_path):
@@ -224,7 +224,7 @@ def test_midi_notes_from_file_merges_sorts_and_min_length(tmp_path):
     path = tmp_path / "m.mid"
     pm.write(str(path))
 
-    notes = midi_notes_from_file(path, bpm=120)
+    notes = midi_notes_from_file(path, 120)
     assert [n[1] for n in notes] == [40, 64]
     assert notes[0][3] == 1
 
@@ -661,3 +661,151 @@ def test_dry_run_aaf_names_both_outputs(tmp_path, monkeypatch):
     assert invocation.warnings == []
     assert AAF_NAME in invocation.recommendation
     assert MIDI_NAME in invocation.recommendation
+
+
+# --- Tempo map (Task 11) ---
+
+from suno_to_logic.logic_timeline import BAR_TICKS, PPQ, section_markers  # noqa: E402
+from suno_to_logic.models import Section  # noqa: E402
+from suno_to_logic.tempo_map import TempoMap  # noqa: E402
+
+RAMP = TempoMap([(0, 120.0), (2 * BAR_TICKS, 150.0)])  # 2 bars of 120 (4 s), then 150
+
+
+def test_build_writes_tempo_map(tmp_path):
+    points = [(0, 132.7), (5 * BAR_TICKS, 133.12), (9 * BAR_TICKS, 134.61)]
+    spec = SessionSpec(
+        bpm=132.7, sample_rate=SR,
+        audio=[AudioTrackSpec(name="Vocals", wav=_sine_wav(tmp_path / "a.wav"), tick=960)],
+        midi=[MidiTrackSpec(name="MIDI Bass", notes=[(0, 36, 100, 480)], tick=960)],
+        markers=[(0, "Intro")],
+        tempo_map=TempoMap(points),
+    )
+    out = build_logicx(spec, tmp_path / "map.logicx")
+    model = read_back(out)
+    got = model["tempo_map"]
+    assert [t for t, _ in got] == [t for t, _ in points]
+    assert all(abs(g - b) <= 0.01 for (_, g), (_, b) in zip(got, points))
+    assert model["initial_bpm"] == pytest.approx(132.7, abs=0.01)
+    md = plistlib.loads((out / "Alternatives" / "000" / "MetaData.plist").read_bytes())
+    assert md["BeatsPerMinute"] == pytest.approx(132.7)
+    assert model["audio_regions"][0]["position_tick"] == 960
+
+
+def test_spec_bpm_defaults_to_constant_map():
+    spec = SessionSpec(bpm=128, sample_rate=SR, audio=[], midi=[], markers=[])
+    assert spec.tempo_map.points == [(0, 128.0)]
+    spec = SessionSpec(bpm=1, sample_rate=SR, audio=[], midi=[], markers=[], tempo_map=RAMP)
+    assert spec.bpm == 120.0
+
+
+def test_midi_note_under_ramp_lands_on_absolute_tick(tmp_path):
+    pm = pretty_midi.PrettyMIDI(initial_tempo=120)
+    inst = pretty_midi.Instrument(program=0)
+    # Region starts at tick 1920 = 1.0 s; note at region time 5.0 s = project 6.0 s,
+    # which is 2 s into the 150 BPM part: tick 7680 + 2 * 2400 = 12480.
+    inst.notes.append(pretty_midi.Note(velocity=100, pitch=60, start=5.0, end=5.2))
+    pm.instruments.append(inst)
+    path = tmp_path / "r.mid"
+    pm.write(str(path))
+
+    (note,) = midi_notes_from_file(path, RAMP, region_tick=1920)
+    assert note[0] + 1920 == 12480
+    assert note[3] == 480  # 0.2 s at 150 BPM
+
+
+def test_markers_under_ramp():
+    from suno_to_logic.logic_timeline import Placement
+
+    p = Placement(downbeat_offset_s=0.0, intro_bars=0, region_tick=1920, downbeat_bar=1)
+    # Region at tick 1920 = 1.0 s; offset 0.5. Verse at 8.0 s -> region time 7.5 s ->
+    # project 8.5 s -> tick 7680 + 4.5 * 2400 = 18480 (4.81 bars) -> bar line 19200.
+    # A constant 120 BPM map gives 16320 (4.25 bars) -> 15360.
+    secs = [Section(label="intro", start_time=0.0, end_time=1.0),
+            Section(label="verse", start_time=8.0, end_time=9.0)]
+    assert section_markers(secs, 0.5, p, RAMP) == [(0, "Intro"), (19200, "Verse")]
+    assert section_markers(secs, 0.5, p, TempoMap.constant(120)) == [(0, "Intro"), (15360, "Verse")]
+
+
+def _ramp_beats(bpm0: float, bpm1: float, duration: float, start: float) -> list[float]:
+    beats, t = [], start
+    while t < start + duration:
+        beats.append(t)
+        t += 60.0 / (bpm0 + (bpm1 - bpm0) * (t - start) / duration)
+    return beats
+
+
+def _ramp_song(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    manifest.beat_times = _ramp_beats(120.0, 126.0, 60.0, start=manifest.downbeat_time)
+    return manifest, config
+
+
+def test_spec_follows_tempo_map(tmp_path):
+    from suno_to_logic.tempo_map import build_tempo_map
+
+    manifest, config = _ramp_song(tmp_path)
+    spec = build_session_spec(manifest, config, load_sections(config, manifest))
+    tm, placement = build_tempo_map(
+        manifest.beat_times, manifest.downbeat_time, manifest.offset_seconds, bpm=manifest.bpm
+    )
+    assert len(spec.tempo_map.points) > 1
+    assert spec.tempo_map == tm
+    assert spec.bpm == tm.points[0][1]
+    assert {t.tick for t in spec.audio + spec.midi} == {placement.region_tick}
+    # Notes are region-relative through the map.
+    region_s = tm.ticks_to_seconds(placement.region_tick)
+    assert spec.midi[0].notes[0][0] == tm.seconds_to_ticks(region_s + 0.5) - placement.region_tick
+
+
+def test_spec_constant_tempo_when_disabled(tmp_path):
+    manifest, config = _ramp_song(tmp_path)
+    config.tempo_map = False
+    spec = build_session_spec(manifest, config, [])
+    assert spec.tempo_map.points == [(0, 120.0)]
+    assert {t.tick for t in spec.audio} == {1920}
+
+
+def test_spec_constant_tempo_when_bpm_was_overridden(tmp_path):
+    manifest, config = _ramp_song(tmp_path)
+    manifest.constant_tempo = True
+    assert build_session_spec(manifest, config, []).tempo_map.points == [(0, 120.0)]
+
+
+def test_run_export_logic_reports_tempo_map(tmp_path):
+    manifest, config = _ramp_song(tmp_path)
+    result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == []
+    report = json.loads((config.reports_dir / "logic_export.json").read_text())
+    points = [tuple(p) for p in report["tempo_points"]]
+    assert len(points) > 1
+    assert report["bpm_min"] == min(b for _, b in points)
+    assert report["bpm_max"] == max(b for _, b in points)
+    assert report["bpm_min"] < report["bpm_max"]
+    assert 0 <= report["max_grid_error_ms"] < 15
+    assert report["bpm_set"] == points[0][1]
+    got = read_back(result.output_path)["tempo_map"]
+    assert [t for t, _ in got] == [t for t, _ in points]
+    assert "BPM" in invocation.recommendation and "-" in invocation.recommendation
+
+
+def test_run_export_logic_constant_report(tmp_path):
+    manifest, config = make_processed_song(tmp_path)  # no beats -> constant
+    run_export_logic(manifest, config)
+    report = json.loads((config.reports_dir / "logic_export.json").read_text())
+    assert [tuple(p) for p in report["tempo_points"]] == [(0, 120.0)]
+    assert report["bpm_min"] == report["bpm_max"] == 120.0
+    assert report["max_grid_error_ms"] is None
+
+
+def test_aaf_export_uses_tempo_map(tmp_path):
+    pytest.importorskip("aaf2")
+    import mido
+
+    manifest, config = _ramp_song(tmp_path)
+    config.export_format = "aaf"
+    run_export_logic(manifest, config)
+    report = json.loads((config.reports_dir / "logic_export.json").read_text())
+    conductor = mido.MidiFile(str(config.resolved_output_dir / MIDI_NAME)).tracks[0]
+    tempos = [m for m in conductor if m.type == "set_tempo"]
+    assert len(tempos) == len(report["tempo_points"]) > 1

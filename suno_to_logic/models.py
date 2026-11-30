@@ -262,8 +262,13 @@ class LogicExportResult(BaseModel):
     audio_tracks: int = 0
     midi_tracks: int = 0
     markers: int = 0
-    bpm_set: Optional[float] = None
+    bpm_set: Optional[float] = None  # the first tempo
     downbeat_bar: int = 1
+    tempo_points: list[tuple[int, float]] = Field(default_factory=list)  # (tick @960 PPQ, bpm)
+    bpm_min: Optional[float] = None
+    bpm_max: Optional[float] = None
+    # Max |detected bar line - its grid bar line| over the detected bars (None: no beats).
+    max_grid_error_ms: Optional[float] = None
 
 
 class ProcessingManifest(BaseModel):
@@ -273,6 +278,8 @@ class ProcessingManifest(BaseModel):
     offset_seconds: Optional[float] = None
     offset_samples: Optional[int] = None
     samples_per_beat: Optional[float] = None
+    # The BPM was set by --bpm or --snap-bpm, so the Logic export uses a constant tempo.
+    constant_tempo: bool = False
     beat_times: list[float] = Field(default_factory=list)
     leading_silence: float = 0.0
     downbeat_time: float = 0.0

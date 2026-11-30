@@ -4,8 +4,12 @@ import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .models import ProcessedFile, Section, StemType
+
+if TYPE_CHECKING:
+    from .tempo_map import TempoMap
 
 PPQ = 960
 BAR_TICKS = 4 * PPQ
@@ -36,13 +40,18 @@ def compute_placement(downbeat_time: float, offset_seconds: float, bpm: float) -
 
 
 def section_markers(
-    sections: list[Section], offset_seconds: float, placement: Placement, bpm: float
+    sections: list[Section], offset_seconds: float, placement: Placement, tempo: "TempoMap | float"
 ) -> list[tuple[int, str]]:
-    """Bar-snapped (round-half-up) markers; first wins on duplicate ticks."""
+    """Bar-snapped (round-half-up) markers; first wins on duplicate ticks.
+
+    `tempo` is the session's TempoMap (a bare BPM means a constant tempo)."""
+    from .tempo_map import as_tempo_map
+
+    tempo_map = as_tempo_map(tempo)
+    region_s = tempo_map.ticks_to_seconds(placement.region_tick)
     seen: dict[int, str] = {}
     for s in sections:
-        t = s.start_time - offset_seconds
-        tick = placement.region_tick + seconds_to_ticks(t, bpm)
+        tick = tempo_map.seconds_to_ticks(region_s + s.start_time - offset_seconds)
         tick = max(0, math.floor(tick / BAR_TICKS + 0.5) * BAR_TICKS)
         seen.setdefault(tick, s.label.title())
     return sorted(seen.items())

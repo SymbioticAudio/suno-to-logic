@@ -118,6 +118,10 @@ TOOLTIPS: dict[str, str] = {
     "alac": (
         "Encode exported audio as lossless ALAC instead of the default format."
     ),
+    "follow-tempo": (
+        "Follow the song's detected beats with a Logic tempo map. "
+        "Off: one constant BPM for the whole song."
+    ),
     "separate-missing": (
         "Run AI stem separation (Demucs) on the full mix "
         "to generate missing stems. Requires separation backend."
@@ -538,6 +542,9 @@ class SunoPrepTUI(App):
         width: auto;
         margin: 1 1 0 0;
     }
+    #export-row Select {
+        width: 14;  /* "logicx"/"aaf" fit; keeps the row inside 80 columns */
+    }
 
     /* ── Advanced ── */
     .section-rule {
@@ -662,6 +669,7 @@ class SunoPrepTUI(App):
             with Horizontal(id="export-row"):
                 yield Checkbox("Export to Logic", id="export-logic")
                 yield Checkbox("ALAC", id="alac")
+                yield Checkbox("Follow song tempo", value=True, id="follow-tempo")
                 with Vertical(classes="phase2-field"):
                     yield Label("Format:")
                     yield Select(
@@ -921,6 +929,7 @@ class SunoPrepTUI(App):
             export_logic=self.query_one("#export-logic", Checkbox).value,
             export_format=str(self.query_one("#export-format", Select).value),
             lossless=self.query_one("#alac", Checkbox).value,
+            tempo_map=self.query_one("#follow-tempo", Checkbox).value,
         )
 
     def _on_processing_done(self, output_dir: Path | None) -> None:

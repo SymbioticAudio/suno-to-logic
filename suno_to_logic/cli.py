@@ -145,8 +145,16 @@ def process(
     alac: bool = typer.Option(
         False, "--alac", help="Pack .logicx audio as lossless ALAC instead of WAV"
     ),
+    tempo_map: bool = typer.Option(
+        True, "--tempo-map/--constant-tempo",
+        help="Follow the song's detected beats with a Logic tempo map (default), or use one constant BPM",
+    ),
 ) -> None:
     """Run the full preprocessing pipeline."""
+    if tempo_map and (bpm is not None or snap_bpm):
+        flag = "--bpm" if bpm is not None else "--snap-bpm"
+        console.print(f"[yellow]Note:[/yellow] {flag} implies a constant tempo (no tempo map).")
+        tempo_map = False
     config = SunoPrepConfig(
         source_dir=source_dir.resolve(),
         output_dir=Path(output_dir),
@@ -177,6 +185,7 @@ def process(
         export_logic=export_logic,
         export_format=export_format.value,
         lossless=alac,
+        tempo_map=tempo_map,
     )
 
     console.print(f"[bold]Processing:[/bold] {config.source_dir}")
@@ -290,6 +299,10 @@ def export_logic_cmd(
         False, "--alac", help="Pack .logicx audio as lossless ALAC instead of WAV"
     ),
     force: bool = typer.Option(False, "--force", help="Overwrite an existing export"),
+    tempo_map: bool = typer.Option(
+        True, "--tempo-map/--constant-tempo",
+        help="Follow the song's detected beats with a Logic tempo map (default), or use one constant BPM",
+    ),
 ) -> None:
     """Export an already-processed song to a Logic Pro project."""
     from .features.export_logicx import run_export_logic
@@ -297,6 +310,7 @@ def export_logic_cmd(
     config = _make_config(
         source_dir, output_dir,
         export_logic=True, export_format=export_format.value, lossless=alac, force=force,
+        tempo_map=tempo_map,
     )
     manifest_path = config.reports_dir / "manifest.json"
     if not manifest_path.exists():

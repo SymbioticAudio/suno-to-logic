@@ -25,10 +25,11 @@ These adjust the automatic pipeline. You usually don't need to change them.
 | `--format` | logicx | Export format: `logicx` or `aaf` (`process` and `export-logic`) |
 | `--alac` | off | Store `.logicx` audio as Apple Lossless (`.caf`), about half the size |
 | `--force` | off | Overwrite an existing export (`export-logic`; `process` has its own `--force`) |
-| `--snap-bpm` | off | Round the detected BPM to a whole number |
+| `--tempo-map` / `--constant-tempo` | tempo map | Follow the song's detected beats with a Logic tempo map, or use one BPM (`process` and `export-logic`) |
+| `--snap-bpm` | off | Round the detected BPM to a whole number (implies `--constant-tempo`) |
 | `--align` | silence | `silence` keeps the intro; `downbeat` starts everything at bar 1; `none` disables alignment |
 
-`export-logic <dir>` takes `--output-dir`, `--format`, `--alac` and `--force`. `logic-smoke <out_dir>` takes no options. See [Logic Export](logic-export.md).
+`export-logic <dir>` takes `--output-dir`, `--format`, `--alac`, `--tempo-map/--constant-tempo` and `--force`. On `process`, `--bpm` also implies `--constant-tempo`. `logic-smoke <out_dir>` takes no options. See [Logic Export](logic-export.md).
 
 ## Advanced features (opt-in)
 

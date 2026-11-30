@@ -1,0 +1,171 @@
+"""Unit tests for the song-following tempo map (synthetic beats only)."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from suno_to_logic.logic_timeline import BAR_TICKS, PPQ, compute_placement
+from suno_to_logic.tempo_map import TempoMap, build_tempo_map, grid_error_ms
+
+
+def _ramp_beats(bpm0: float, bpm1: float, duration: float, start: float = 0.0) -> np.ndarray:
+    """Beat times for a tempo that ramps linearly in time from bpm0 to bpm1."""
+    beats, t = [], start
+    while t < start + duration:
+        beats.append(t)
+        frac = (t - start) / duration
+        t += 60.0 / (bpm0 + (bpm1 - bpm0) * frac)
+    return np.array(beats)
+
+
+# --- TempoMap ---
+
+def test_constant_map_matches_constant_formula():
+    m = TempoMap.constant(120)
+    assert m.points == [(0, 120.0)]
+    assert m.seconds_to_ticks(1.0) == 1920
+    assert m.ticks_to_seconds(1920) == pytest.approx(1.0)
+    assert m.first_bpm == 120.0
+
+
+def test_piecewise_conversion():
+    # 4 beats at 120 (2 s), then 140 BPM.
+    m = TempoMap([(0, 120.0), (4 * PPQ, 140.0)])
+    assert m.ticks_to_seconds(4 * PPQ) == pytest.approx(2.0)
+    assert m.ticks_to_seconds(4 * PPQ + PPQ) == pytest.approx(2.0 + 60 / 140)
+    assert m.seconds_to_ticks(2.0 + 60 / 140) == 5 * PPQ
+    assert m.seconds_to_ticks(1.0) == 2 * PPQ
+    # Before tick 0 the first tempo is extrapolated.
+    assert m.seconds_to_ticks(-0.5) == -PPQ
+
+
+def test_round_trip_within_one_tick():
+    m = TempoMap([(0, 132.7), (BAR_TICKS * 5, 133.1), (BAR_TICKS * 9, 134.62), (BAR_TICKS * 30, 131.0)])
+    for tick in range(0, BAR_TICKS * 40, 997):
+        assert abs(m.seconds_to_ticks(m.ticks_to_seconds(tick)) - tick) <= 1
+    for s in np.linspace(0, 80, 413):
+        assert abs(m.ticks_to_seconds(m.seconds_to_ticks(s)) - s) <= 60 / 131 / PPQ
+
+
+def test_map_validates_points():
+    with pytest.raises(ValueError):
+        TempoMap([])
+    with pytest.raises(ValueError):
+        TempoMap([(10, 120.0)])
+    with pytest.raises(ValueError):
+        TempoMap([(0, 120.0), (0, 121.0)])
+
+
+# --- build_tempo_map ---
+
+def test_ramp_with_jitter_stays_on_the_grid():
+    rng = np.random.default_rng(7)
+    downbeat, offset = 7.5, 0.25
+    true = _ramp_beats(132.0, 135.0, 180.0, start=downbeat)
+    # Some pre-downbeat beats the tracker found in the intro too.
+    intro = downbeat - np.arange(1, 9) * 60 / 132.0
+    detected = np.sort(np.concatenate([intro, true]) + rng.uniform(-0.008, 0.008, len(intro) + len(true)))
+
+    tm, placement = build_tempo_map(list(detected), downbeat, offset)
+
+    assert tm.points[0][0] == 0
+    assert len(tm.points) > 3
+    # Intro keeps the existing placement rule: first downbeat exactly on a bar line.
+    d = downbeat - offset
+    first_bar_s = 240 / tm.first_bpm
+    assert placement.intro_bars == math.ceil(d / first_bar_s)
+    assert placement.downbeat_bar == placement.intro_bars + 1
+    region_s = tm.ticks_to_seconds(placement.region_tick)
+    assert tm.seconds_to_ticks(region_s + d) == pytest.approx(placement.intro_bars * BAR_TICKS, abs=1)
+
+    # Every true bar line maps to within 15 ms of its bar's grid time.
+    bar_lines = true[::4]
+    for k, t in enumerate(bar_lines):
+        grid_s = tm.ticks_to_seconds((placement.intro_bars + k) * BAR_TICKS) - region_s + offset
+        assert abs(grid_s - t) < 0.015, f"bar {k}: {abs(grid_s - t) * 1000:.1f} ms"
+
+    # Per-bar BPM is monotone within noise and spans the ramp.
+    per_bar = _per_bar_bpm(tm, placement.intro_bars, len(bar_lines) - 1)
+    assert per_bar[0] == pytest.approx(132.0, abs=0.3)
+    assert per_bar[-1] == pytest.approx(135.0, abs=0.3)
+    running_max = np.maximum.accumulate(per_bar)
+    assert float(np.max(running_max - per_bar)) < 0.3
+
+    # The detected (jittered) bar lines are within jitter of the grid.
+    assert grid_error_ms(tm, placement, list(detected), downbeat, offset) < 15.0
+
+
+def _per_bar_bpm(tm: TempoMap, intro_bars: int, n_bars: int) -> np.ndarray:
+    return np.array([
+        240 / (tm.ticks_to_seconds((intro_bars + k + 1) * BAR_TICKS)
+               - tm.ticks_to_seconds((intro_bars + k) * BAR_TICKS))
+        for k in range(n_bars)
+    ])
+
+
+def test_constant_tempo_collapses_to_one_point():
+    beats = list(np.arange(200) * 60 / 128.0 + 3.0)
+    tm, placement = build_tempo_map(beats, 3.0, 0.5)
+    assert tm.points == [(0, 128.0)]
+    assert placement == compute_placement(3.0, 0.5, 128.0)
+    assert grid_error_ms(tm, placement, beats, 3.0, 0.5) < 1.0
+
+
+def test_tempo_rounded_and_held_after_last_bar():
+    beats = list(_ramp_beats(120.0, 126.0, 60.0, start=0.0))
+    tm, placement = build_tempo_map(beats, 0.0, 0.0)
+    for _tick, bpm in tm.points:
+        assert bpm == round(bpm, 2)
+    last_tick, last_bpm = tm.points[-1]
+    far = BAR_TICKS * 1000
+    assert tm.ticks_to_seconds(far) - tm.ticks_to_seconds(far - PPQ) == pytest.approx(60 / last_bpm)
+    # Consecutive points differ by at least the merge threshold.
+    for (_, a), (_, b) in zip(tm.points, tm.points[1:]):
+        assert abs(a - b) >= 0.05 - 1e-9
+
+
+def test_dropped_and_extra_beats_keep_bar_phase():
+    true = _ramp_beats(130.0, 134.0, 120.0, start=2.0)
+    detected = list(np.delete(true, [41, 90, 91]))  # tracker missed some beats
+    detected.append(float(true[60] + 0.5 * (true[61] - true[60])))  # and found an off-beat
+    tm, placement = build_tempo_map(sorted(detected), 2.0, 0.0)
+    region_s = tm.ticks_to_seconds(placement.region_tick)
+    for k, t in enumerate(true[::4]):
+        grid_s = tm.ticks_to_seconds((placement.intro_bars + k) * BAR_TICKS) - region_s
+        assert abs(grid_s - t) < 0.015
+
+
+def test_downbeat_is_nearest_beat():
+    beats = list(np.arange(100) * 0.5)  # 120 BPM
+    tm, placement = build_tempo_map(beats, 2.01, 0.0)
+    assert tm.points == [(0, 120.0)]
+    assert placement == compute_placement(2.01, 0.0, 120.0)
+
+
+def test_falls_back_to_constant_with_too_few_bars():
+    beats = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5]  # 2 bars
+    tm, placement = build_tempo_map(beats, 1.0, 0.0, bpm=121.0)
+    assert tm.points == [(0, 121.0)]
+    assert placement == compute_placement(1.0, 0.0, 121.0)
+    tm, placement = build_tempo_map([], 1.0, 0.0, bpm=121.0)
+    assert tm.points == [(0, 121.0)]
+
+
+def test_fallback_without_bpm_raises():
+    with pytest.raises(ValueError):
+        build_tempo_map([], 1.0, 0.0)
+
+
+def test_grid_error_without_beats_is_none():
+    tm = TempoMap.constant(120)
+    assert grid_error_ms(tm, compute_placement(0, 0, 120), [], 0.0, 0.0) is None
+
+
+def test_constant_map_shows_drift_on_ramp():
+    beats = list(_ramp_beats(132.0, 135.0, 120.0, start=1.0))
+    tm = TempoMap.constant(133.5)
+    placement = compute_placement(1.0, 0.0, 133.5)
+    assert grid_error_ms(tm, placement, beats, 1.0, 0.0) > 50.0

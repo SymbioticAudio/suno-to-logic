@@ -1,0 +1,205 @@
+"""A Logic tempo map that follows the song's detected beats.
+
+Pure functions only. Times passed to a `TempoMap` are seconds on the PROJECT
+timeline (seconds since tick 0); `build_tempo_map` takes the pipeline's
+source-time beats and returns the map plus the region `Placement`.
+"""
+
+from __future__ import annotations
+
+import bisect
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .logic_timeline import BAR_TICKS, PPQ, Placement, compute_placement
+
+MERGE_BPM = 0.05  # consecutive bars closer than this share one tempo point
+MIN_BARS = 3  # fewer detected bars than this -> constant tempo
+
+
+@dataclass(frozen=True)
+class TempoMap:
+    """(tick, bpm) points at 960 PPQ, tick 0 first; tempo is constant between points."""
+
+    points: list[tuple[int, float]]
+    _ticks: list[int] = field(init=False, repr=False, compare=False)
+    _starts: list[float] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        pts = [(int(t), float(b)) for t, b in self.points]
+        if not pts or pts[0][0] != 0:
+            raise ValueError("a tempo map needs a point at tick 0")
+        if any(b <= 0 for _, b in pts):
+            raise ValueError("tempo must be positive")
+        if any(t1 <= t0 for (t0, _), (t1, _) in zip(pts, pts[1:])):
+            raise ValueError("tempo points must have strictly increasing ticks")
+        starts = [0.0]
+        for (t0, b0), (t1, _) in zip(pts, pts[1:]):
+            starts.append(starts[-1] + (t1 - t0) / PPQ * 60.0 / b0)
+        object.__setattr__(self, "points", pts)
+        object.__setattr__(self, "_ticks", [t for t, _ in pts])
+        object.__setattr__(self, "_starts", starts)
+
+    @classmethod
+    def constant(cls, bpm: float) -> TempoMap:
+        return cls([(0, float(bpm))])
+
+    @property
+    def first_bpm(self) -> float:
+        return self.points[0][1]
+
+    @property
+    def bpm_range(self) -> tuple[float, float]:
+        bpms = [b for _, b in self.points]
+        return min(bpms), max(bpms)
+
+    def ticks_to_seconds(self, tick: float) -> float:
+        i = max(0, bisect.bisect_right(self._ticks, tick) - 1)
+        t0, bpm = self.points[i]
+        return self._starts[i] + (tick - t0) / PPQ * 60.0 / bpm
+
+    def seconds_to_ticks(self, t_audio: float) -> int:
+        i = max(0, bisect.bisect_right(self._starts, t_audio) - 1)
+        t0, bpm = self.points[i]
+        return round(t0 + (t_audio - self._starts[i]) * bpm / 60.0 * PPQ)
+
+
+def as_tempo_map(tempo: TempoMap | float) -> TempoMap:
+    return tempo if isinstance(tempo, TempoMap) else TempoMap.constant(tempo)
+
+
+def _indexed_beats(beat_times: list[float], downbeat_time: float) -> tuple[np.ndarray, np.ndarray]:
+    """(beat index, time) for the beats from the one nearest the downbeat (index 0) on.
+
+    Indices follow the local beat period, so a missed beat skips an index and a
+    spurious beat less than 3/4 of a period after the last kept beat is dropped.
+    """
+    beats = np.sort(np.asarray(beat_times, dtype=float))
+    if len(beats) < 2:
+        return np.array([], dtype=int), np.array([])
+    beats = beats[int(np.argmin(np.abs(beats - downbeat_time))):]
+    if len(beats) < 2:
+        return np.array([0]), beats
+    recent = [float(np.median(np.diff(beats)))]  # recent single-beat intervals
+    idx, times, last = [0], [float(beats[0])], float(beats[0])
+    for t in beats[1:]:
+        period = float(np.median(recent[-8:]))
+        x = (float(t) - last) / period
+        if x < 0.75:
+            continue
+        step = round(x)
+        if step == 1:
+            recent.append(float(t) - last)
+        idx.append(idx[-1] + step)
+        times.append(float(t))
+        last = float(t)
+    return np.array(idx), np.array(times)
+
+
+def _bar_lines(idx: np.ndarray, times: np.ndarray, beats_per_bar: int) -> dict[int, float]:
+    """Detected bar-line times {bar k: time} (beats whose index is a multiple of the bar)."""
+    return {int(i) // beats_per_bar: float(t) for i, t in zip(idx, times) if i % beats_per_bar == 0}
+
+
+def _smoothed_bar_times(
+    idx: np.ndarray, times: np.ndarray, n_bars: int, beats_per_bar: int, smooth_bars: int
+) -> np.ndarray:
+    """Bar-line times 0..n_bars from a centred, tricube-weighted moving linear fit of
+    time vs beat index (LOESS). The kernel reaches `smooth_bars` bars each side, which
+    gives an effective (half-weight) span of about `smooth_bars` bars."""
+    half = smooth_bars * beats_per_bar
+    out = np.empty(n_bars + 1)
+    for k in range(n_bars + 1):
+        x = idx - k * beats_per_bar
+        u = np.abs(x) / half
+        sel = u < 1
+        if sel.sum() < 3:  # too sparse here: fall back to the nearest beats, unweighted
+            sel = np.argsort(np.abs(x))[:3]
+            w = np.ones(3)
+        else:
+            w = (1 - u[sel] ** 3) ** 3
+        _slope, intercept = np.polyfit(x[sel], times[sel], 1, w=np.sqrt(w))
+        out[k] = intercept
+    return out
+
+
+def build_tempo_map(
+    beat_times: list[float],
+    downbeat_time: float,
+    offset_seconds: float,
+    *,
+    beats_per_bar: int = 4,
+    smooth_bars: int = 4,
+    bpm: float | None = None,
+) -> tuple[TempoMap, Placement]:
+    """Tempo map and region placement that put every detected bar line on a Logic bar.
+
+    `beat_times` and `downbeat_time` are source-time seconds; `offset_seconds` is the
+    trim applied to the audio/MIDI. Falls back to a constant `bpm` map (and
+    `compute_placement`) with fewer than `MIN_BARS` bars of beats; `bpm` defaults to
+    the median beat period's tempo.
+    """
+    idx, times = _indexed_beats(beat_times, downbeat_time)
+    n_bars = int(idx[-1]) // beats_per_bar if len(idx) else 0
+    if n_bars < MIN_BARS:
+        if bpm is None:
+            if len(times) < 2:
+                raise ValueError("no BPM given and too few beats to estimate one")
+            bpm = 60.0 / float(np.median(np.diff(times)))
+        return TempoMap.constant(bpm), compute_placement(downbeat_time, offset_seconds, bpm)
+
+    smoothed = _smoothed_bar_times(idx, times, n_bars, beats_per_bar, smooth_bars)
+    # Bar k on the grid should sit at the detected downbeat plus the smoothed
+    # distance to bar k; `targets` are those times relative to bar 0.
+    targets = smoothed - smoothed[0]
+    bar_bpm = [round(240.0 / (targets[k + 1] - targets[k]), 2) for k in range(n_bars)]
+
+    # Merge runs of bars within MERGE_BPM of the run's first bar. Each run's tempo is
+    # chosen from where the grid actually is, so rounding and merging never accumulate.
+    runs: list[tuple[int, float]] = []  # (first bar, bpm)
+    grid = 0.0
+    k = 0
+    while k < n_bars:
+        end = k + 1
+        while end < n_bars and abs(bar_bpm[end] - bar_bpm[k]) < MERGE_BPM:
+            end += 1
+        run_bpm = round(240.0 * (end - k) / (targets[end] - grid), 2)
+        if runs and abs(run_bpm - runs[-1][1]) < MERGE_BPM:
+            run_bpm = runs[-1][1]  # rounding put it back on the previous tempo
+        else:
+            runs.append((k, run_bpm))
+        grid += 240.0 * (end - k) / run_bpm
+        k = end
+
+    first_bpm = runs[0][1]
+    placement = compute_placement(downbeat_time, offset_seconds, first_bpm)
+    points = [(0, first_bpm)] + [
+        ((placement.intro_bars + bar) * BAR_TICKS, b) for bar, b in runs[1:]
+    ]
+    return TempoMap(points), placement
+
+
+def grid_error_ms(
+    tempo_map: TempoMap,
+    placement: Placement,
+    beat_times: list[float],
+    downbeat_time: float,
+    offset_seconds: float,
+    *,
+    beats_per_bar: int = 4,
+) -> float | None:
+    """Max |detected bar line - its grid bar line| in ms over the detected bars,
+    or None when there are no detected bar lines."""
+    idx, times = _indexed_beats(beat_times, downbeat_time)
+    bars = _bar_lines(idx, times, beats_per_bar)
+    if not bars:
+        return None
+    region_s = tempo_map.ticks_to_seconds(placement.region_tick)
+    worst = 0.0
+    for k, t in bars.items():
+        grid_s = tempo_map.ticks_to_seconds((placement.intro_bars + k) * BAR_TICKS)
+        audio_s = region_s + (t - offset_seconds)
+        worst = max(worst, abs(grid_s - audio_s))
+    return round(worst * 1000.0, 2)

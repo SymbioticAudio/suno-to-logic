@@ -28,7 +28,6 @@ from ..logic_timeline import (
     order_stems,
     output_bundle_name,
     section_markers,
-    seconds_to_ticks,
     select_midi_variant,
 )
 from ..models import (
@@ -39,6 +38,7 @@ from ..models import (
     SectionDetectionResult,
 )
 from ..reporting import write_json_report
+from ..tempo_map import TempoMap, as_tempo_map, build_tempo_map, grid_error_ms
 
 Note = tuple[int, int, int, int]  # (tick, pitch, velocity, length) @ 960 PPQ
 
@@ -61,11 +61,20 @@ class MidiTrackSpec:
 
 @dataclass
 class SessionSpec:
+    """A Logic session. `tempo_map` is the authoritative tempo; `bpm` is its first
+    tempo (given only `bpm`, the map is that constant tempo)."""
+
     bpm: float
     sample_rate: int
     audio: list[AudioTrackSpec]
     midi: list[MidiTrackSpec]
     markers: list[tuple[int, str]]
+    tempo_map: TempoMap | None = None
+
+    def __post_init__(self) -> None:
+        if self.tempo_map is None:
+            self.tempo_map = TempoMap.constant(self.bpm)
+        self.bpm = self.tempo_map.first_bpm
 
 
 def to_pcm24(src: Path, dst: Path, sample_rate: int) -> Path:
@@ -96,19 +105,24 @@ def to_pcm24(src: Path, dst: Path, sample_rate: int) -> Path:
     return dst
 
 
-def midi_notes_from_file(path: Path, bpm: float) -> list[Note]:
-    """All instruments' notes as region-relative ticks.
+def midi_notes_from_file(
+    path: Path, tempo: TempoMap | float, region_tick: int = 0
+) -> list[Note]:
+    """All instruments' notes as ticks relative to a region at `region_tick`.
 
     MIDI time 0 corresponds to sample 0 of the trimmed audio, which is where the
-    region starts, so note times map to region-relative ticks directly.
+    region starts. Note times go through the tempo map on the project timeline and
+    back to region-relative ticks, so they stay right across tempo changes.
     """
+    tempo_map = as_tempo_map(tempo)
+    region_s = tempo_map.ticks_to_seconds(region_tick)
     pm = pretty_midi.PrettyMIDI(str(path))
     notes = []
     for inst in pm.instruments:
         for n in inst.notes:
-            start = seconds_to_ticks(n.start, bpm)
-            length = max(1, seconds_to_ticks(n.end, bpm) - start)
-            notes.append((start, n.pitch, n.velocity, length))
+            start = tempo_map.seconds_to_ticks(region_s + n.start)
+            end = tempo_map.seconds_to_ticks(region_s + n.end)
+            notes.append((start - region_tick, n.pitch, n.velocity, max(1, end - start)))
     return sorted(notes)
 
 
@@ -178,6 +192,8 @@ def _apply_session_maps(spec: SessionSpec, bundle: Path) -> None:
     pd_path = _project_data_path(bundle)
     pd = ProjectData.parse(pd_path.read_bytes())
     pd.set_tempo(spec.bpm)
+    if len(spec.tempo_map.points) > 1:
+        pd.set_tempo_map(spec.tempo_map.points, ppq=PPQ)
     pd.set_meter_map([(0, 4, 4)])
     _name_base_tracks(spec, pd)
     if spec.markers:
@@ -264,14 +280,32 @@ def _export_sample_rate(manifest: ProcessingManifest) -> int:
     return DEFAULT_SAMPLE_RATE
 
 
+def follows_song_tempo(manifest: ProcessingManifest, config: SunoPrepConfig) -> bool:
+    """A tempo map unless turned off, or the BPM was set by hand / snapped."""
+    return config.tempo_map and not manifest.constant_tempo
+
+
+def session_timing(
+    manifest: ProcessingManifest, config: SunoPrepConfig
+) -> tuple[TempoMap, Placement]:
+    """The session's tempo map and region placement."""
+    if manifest.bpm is None:
+        raise ValueError("no BPM in manifest; cannot place regions on the bar grid")
+    offset = manifest.offset_seconds or 0.0
+    if follows_song_tempo(manifest, config):
+        return build_tempo_map(
+            manifest.beat_times, manifest.downbeat_time, offset, bpm=manifest.bpm
+        )
+    return TempoMap.constant(manifest.bpm), compute_placement(
+        manifest.downbeat_time, offset, manifest.bpm
+    )
+
+
 def build_session_spec(
     manifest: ProcessingManifest, config: SunoPrepConfig, sections: list[Section]
 ) -> SessionSpec:
-    if manifest.bpm is None:
-        raise ValueError("no BPM in manifest; cannot place regions on the bar grid")
-    bpm = manifest.bpm
+    tempo_map, placement = session_timing(manifest, config)
     offset = manifest.offset_seconds or 0.0
-    placement = compute_placement(manifest.downbeat_time, offset, bpm)
     tick = placement.region_tick
 
     # Generated stems only fill stem types the originals don't already cover. The
@@ -292,7 +326,8 @@ def build_session_spec(
     )
     midi_names, audio_names = names[:len(manifest.midi_files)], names[len(manifest.midi_files):]
     return SessionSpec(
-        bpm=bpm,
+        bpm=tempo_map.first_bpm,
+        tempo_map=tempo_map,
         sample_rate=_export_sample_rate(manifest),
         audio=[
             AudioTrackSpec(name=name, wav=f.output_path, tick=tick)
@@ -301,12 +336,14 @@ def build_session_spec(
         midi=[
             MidiTrackSpec(
                 name=name,
-                notes=midi_notes_from_file(select_midi_variant(f.output_path, produced), bpm),
+                notes=midi_notes_from_file(
+                    select_midi_variant(f.output_path, produced), tempo_map, tick
+                ),
                 tick=tick,
             )
             for name, f in zip(midi_names, manifest.midi_files)
         ],
-        markers=section_markers(sections, offset, placement, bpm),
+        markers=section_markers(sections, offset, placement, tempo_map),
     )
 
 
@@ -377,6 +414,38 @@ def _clear_existing_files(paths: list[Path], config: SunoPrepConfig) -> None:
         p.unlink()
 
 
+def _export_result(
+    fmt: str, manifest: ProcessingManifest, spec: SessionSpec, placement: Placement
+) -> LogicExportResult:
+    tempo_map = spec.tempo_map
+    bpm_min, bpm_max = tempo_map.bpm_range
+    return LogicExportResult(
+        format=fmt,
+        audio_tracks=len(spec.audio),
+        midi_tracks=len(spec.midi),
+        markers=len(spec.markers),
+        bpm_set=spec.bpm,
+        downbeat_bar=placement.downbeat_bar,
+        tempo_points=tempo_map.points,
+        bpm_min=bpm_min,
+        bpm_max=bpm_max,
+        max_grid_error_ms=grid_error_ms(
+            tempo_map, placement, manifest.beat_times,
+            manifest.downbeat_time, manifest.offset_seconds or 0.0,
+        ),
+    )
+
+
+def bpm_summary(result: LogicExportResult) -> str:
+    """`BPM=120.0`, or `BPM 132.7-134.6 (tempo map, 12 points)`."""
+    if result.bpm_min is None or result.bpm_min == result.bpm_max:
+        return f"BPM={result.bpm_set}"
+    return (
+        f"BPM {result.bpm_min}-{result.bpm_max} "
+        f"(tempo map, {len(result.tempo_points)} points)"
+    )
+
+
 def _run_export_aaf(
     manifest: ProcessingManifest,
     config: SunoPrepConfig,
@@ -391,14 +460,7 @@ def _run_export_aaf(
             "ALAC (--alac/lossless) does not apply to AAF export; writing 24-bit PCM WAVs"
         )
     aaf_path, midi_path = export_targets(manifest.song_title, config)
-    result = LogicExportResult(
-        format="aaf",
-        audio_tracks=len(spec.audio),
-        midi_tracks=len(spec.midi),
-        markers=len(spec.markers),
-        bpm_set=spec.bpm,
-        downbeat_bar=placement.downbeat_bar,
-    )
+    result = _export_result("aaf", manifest, spec, placement)
 
     _clear_existing_files([aaf_path, midi_path], config)
     write_logic_midi(spec, midi_path, title=manifest.song_title)
@@ -415,7 +477,7 @@ def _run_export_aaf(
     invocation.recommendation = (
         f"Exported {result.audio_tracks} audio tracks -> {aaf_path.name} and "
         f"{result.midi_tracks} MIDI tracks + tempo/markers -> {midi_path.name}, "
-        f"BPM={result.bpm_set}, downbeat at bar {result.downbeat_bar}. "
+        f"{bpm_summary(result)}, downbeat at bar {result.downbeat_bar}. "
         f"In Logic, import the MIDI file first, then the AAF."
     )
     return result, invocation
@@ -446,21 +508,12 @@ def run_export_logic(
             return LogicExportResult(format=config.export_format, bpm_set=manifest.bpm), invocation
 
         spec = build_session_spec(manifest, config, load_sections(config, manifest))
-        placement = compute_placement(
-            manifest.downbeat_time, manifest.offset_seconds or 0.0, manifest.bpm
-        )
+        _tempo_map, placement = session_timing(manifest, config)
         if config.export_format == "aaf":
             return _run_export_aaf(manifest, config, spec, placement, invocation)
 
         (bundle,) = export_targets(manifest.song_title, config)
-        result = LogicExportResult(
-            format="logicx",
-            audio_tracks=len(spec.audio),
-            midi_tracks=len(spec.midi),
-            markers=len(spec.markers),
-            bpm_set=spec.bpm,
-            downbeat_bar=placement.downbeat_bar,
-        )
+        result = _export_result("logicx", manifest, spec, placement)
 
         _clear_existing_bundle(bundle, config)
         result.output_path = build_logicx(spec, bundle, lossless=config.lossless)
@@ -471,7 +524,7 @@ def run_export_logic(
 
         invocation.recommendation = (
             f"Exported {result.audio_tracks} audio + {result.midi_tracks} MIDI tracks, "
-            f"BPM={result.bpm_set}, downbeat at bar {result.downbeat_bar} "
+            f"{bpm_summary(result)}, downbeat at bar {result.downbeat_bar} "
             f"-> {result.output_path.name}"
         )
     except Exception as e:
