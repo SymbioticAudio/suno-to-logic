@@ -423,6 +423,19 @@ def align_generated_stem(
     )
 
 
+def _section_timing(manifest: ProcessingManifest, config: SunoPrepConfig, bpm: float):
+    """The tempo map and placement the Logic export will use, so section boundaries
+    are that session's bar lines; a constant `bpm` grid when no BPM was detected."""
+    from .features.export_logicx import session_timing
+    from .logic_timeline import compute_placement
+    from .tempo_map import TempoMap
+
+    if manifest.bpm is not None:
+        return session_timing(manifest, config)
+    offset = manifest.offset_seconds or 0.0
+    return TempoMap.constant(bpm), compute_placement(manifest.downbeat_time or 0.0, offset, bpm)
+
+
 def _run_advanced_features(
     config: SunoPrepConfig,
     manifest: ProcessingManifest,
@@ -469,17 +482,17 @@ def _run_advanced_features(
 
     # 2. detect-sections
     if config.detect_sections:
-        audio_path = None
-        if inventory.full_mix:
-            audio_path = inventory.full_mix.path
-        elif inventory.stems:
-            audio_path = inventory.stems[0].path
+        from .features.detect_sections import run_detect_sections, section_audio
 
-        if audio_path:
+        # The whole song: the full mix, else a mixdown of every stem (source time).
+        audio = section_audio(inventory)
+        if audio is not None:
             console.print("  Running detect-sections...")
             try:
-                from .features.detect_sections import run_detect_sections
-                _, invocation = run_detect_sections(audio_path, bpm, config)
+                tempo_map, placement = _section_timing(manifest, config, bpm)
+                _, invocation = run_detect_sections(
+                    audio, tempo_map, placement, manifest.offset_seconds or 0.0, config
+                )
                 manifest.features_invoked.append(invocation)
                 if invocation.recommendation:
                     console.print(f"    {invocation.recommendation}")

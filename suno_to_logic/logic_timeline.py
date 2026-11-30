@@ -39,10 +39,16 @@ def compute_placement(downbeat_time: float, offset_seconds: float, bpm: float) -
     )
 
 
+def _marker_name(label: str) -> str:
+    return label if label.isupper() else label.title()
+
+
 def section_markers(
     sections: list[Section], offset_seconds: float, placement: Placement, tempo: "TempoMap | float"
 ) -> list[tuple[int, str]]:
     """Bar-snapped (round-half-up) markers; first wins on duplicate ticks.
+
+    Names are title-cased ("verse" -> "Verse"); similarity letters ("A", "AB") are kept.
 
     `tempo` is the session's TempoMap (a bare BPM means a constant tempo)."""
     from .tempo_map import as_tempo_map
@@ -52,8 +58,11 @@ def section_markers(
     seen: dict[int, str] = {}
     for s in sections:
         tick = tempo_map.seconds_to_ticks(region_s + s.start_time - offset_seconds)
-        tick = max(0, math.floor(tick / BAR_TICKS + 0.5) * BAR_TICKS)
-        seen.setdefault(tick, s.label.title())
+        # A section that starts at (or before) the start of the trimmed audio opens the
+        # song: it takes the bar it starts in, never the next one.
+        snap = 0.0 if s.start_time <= offset_seconds else 0.5
+        tick = max(0, math.floor(tick / BAR_TICKS + snap) * BAR_TICKS)
+        seen.setdefault(tick, _marker_name(s.label))
     return sorted(seen.items())
 
 

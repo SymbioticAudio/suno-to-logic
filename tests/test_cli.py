@@ -31,6 +31,7 @@ from suno_to_logic.models import (
     ReseparationResult,
     Section,
     SectionDetectionResult,
+    SectionLabels,
     SeparatorBackend,
     StemComparisonResult,
     StemType,
@@ -236,6 +237,7 @@ class TestProcess:
         config = mock_pipeline.call_args[0][0]
         assert config.source_dir == project_dir
         assert config.dry_run is False
+        assert config.section_labels == SectionLabels.LETTERS
 
     @patch("suno_to_logic.cli.run_pipeline")
     def test_process_dry_run(self, mock_pipeline, project_dir):
@@ -284,6 +286,7 @@ class TestProcess:
             "--choose-stems",
             "--choose-grid-anchor",
             "--detect-sections",
+            "--section-labels", "names",
             "--repair-midi",
             "--requantize-midi",
             "--requantize-mode", "swing",
@@ -296,6 +299,7 @@ class TestProcess:
         assert config.choose_stems is True
         assert config.choose_grid_anchor is True
         assert config.detect_sections is True
+        assert config.section_labels == SectionLabels.NAMES
         assert config.repair_midi is True
         assert config.requantize_midi is True
         assert config.requantize_mode == "swing"
@@ -581,9 +585,15 @@ class TestDetectSections:
         )
 
         result = runner.invoke(
-            app, ["detect-sections", str(project_dir)]
+            app, ["detect-sections", str(project_dir), "--section-labels", "names"]
         )
         assert result.exit_code == 0
+        audio, _tempo_map, _placement, offset, config = mock_run.call_args.args
+        inv = mock_discover.return_value
+        assert audio.full_mix == inv.full_mix.path and [n for n, _ in audio.stems] == [
+            f.stem_type.value for f in inv.stems
+        ]
+        assert offset == 0.0 and config.section_labels == SectionLabels.NAMES
         assert "Sections" in result.output
         assert "intro" in result.output
         assert "verse" in result.output

@@ -12,7 +12,7 @@ from .alignment import compute_alignment
 from .bpm_detection import analyze_bpm_from_inventory
 from .config import SunoPrepConfig
 from .discovery import discover_project
-from .models import ExportFormat, ProcessingManifest, SeparatorBackend
+from .models import ExportFormat, ProcessingManifest, SectionLabels, SeparatorBackend
 from .pipeline import run_pipeline
 from .reporting import (
     console,
@@ -103,6 +103,10 @@ def process(
     detect_sections: bool = typer.Option(
         False, "--detect-sections", help="Detect arrangement sections"
     ),
+    section_labels: SectionLabels = typer.Option(
+        SectionLabels.LETTERS, "--section-labels",
+        help="Section names: similarity letters (A, B, A, ...) or song-form names (verse, chorus)",
+    ),
     repair_midi_flag: bool = typer.Option(
         False, "--repair-midi", help="Conservative harmonic MIDI repair"
     ),
@@ -171,6 +175,7 @@ def process(
         choose_stems=choose_stems,
         choose_grid_anchor=choose_grid_anchor,
         detect_sections=detect_sections,
+        section_labels=section_labels,
         repair_midi=repair_midi_flag,
         requantize_midi=requantize_midi,
         requantize_mode=requantize_mode,
@@ -388,28 +393,34 @@ def choose_grid_anchor_cmd(
 def detect_sections_cmd(
     source_dir: Path = typer.Argument(".", help="Project directory"),
     output_dir: Path = typer.Option("processed", "--output-dir", "-o"),
+    section_labels: SectionLabels = typer.Option(
+        SectionLabels.LETTERS, "--section-labels",
+        help="Section names: similarity letters (A, B, A, ...) or song-form names (verse, chorus)",
+    ),
 ) -> None:
-    """Detect arrangement sections (intro/verse/chorus/etc.)."""
-    from .features.detect_sections import run_detect_sections
+    """Detect arrangement sections (bar-exact boundaries on the song's bar grid)."""
+    from .features.detect_sections import run_detect_sections, section_audio
+    from .tempo_map import build_tempo_map
 
-    config = _make_config(source_dir, output_dir)
+    config = _make_config(source_dir, output_dir, section_labels=section_labels)
     config.ensure_output_dirs()
     inventory = discover_project(config.source_dir, exclude_dirs=[config.resolved_output_dir])
-    bpm_result = analyze_bpm_from_inventory(inventory)
-    audio_path = (inventory.full_mix.path if inventory.full_mix
-                  else inventory.stems[0].path if inventory.stems else None)
-
-    if not audio_path:
+    audio = section_audio(inventory)
+    if audio is None:
         console.print("[red]No audio files found.[/red]")
         raise typer.Exit(1)
-
-    result, invocation = run_detect_sections(audio_path, bpm_result.bpm, config)
+    bpm_result = analyze_bpm_from_inventory(inventory)
+    # No trim here: the grid is the one a default (untrimmed) export would use.
+    tempo_map, placement = build_tempo_map(
+        bpm_result.beat_times, bpm_result.downbeat_time, 0.0, bpm=bpm_result.bpm
+    )
+    result, invocation = run_detect_sections(audio, tempo_map, placement, 0.0, config)
     if result.sections:
         console.print(f"\n[bold]Sections ({result.method}):[/bold]")
         for s in result.sections:
             console.print(
                 f"  {s.label:>8s}  {s.start_time:6.1f}s - {s.end_time:6.1f}s  "
-                f"bars {s.start_bar}-{s.end_bar}  conf={s.confidence:.2f}"
+                f"bars {s.start_bar}-{s.end_bar}  conf={s.confidence:.2f}  {s.source}"
             )
     for w in invocation.warnings:
         console.print(f"[yellow]{w}[/yellow]")

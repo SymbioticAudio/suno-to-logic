@@ -207,3 +207,16 @@ def test_placement_exact_bar_intro():
 
 def test_output_name_control_chars():
     assert output_bundle_name("a\\b\x07c", ".logicx") == "a-b-c.logicx"
+
+
+def test_markers_keep_similarity_letters():
+    p = Placement(0.0, 0, 0, 1)
+    out = section_markers([_sec("A", 0.0), _sec("AB", 2.0), _sec("verse", 4.0)], 0.0, p, 120)
+    assert out == [(0, "A"), (3840, "AB"), (7680, "Verse")]
+
+
+def test_first_section_marker_never_rounds_past_the_song_start():
+    # Bar 1 starts 1.5 s before the region, so the song starts past the middle of bar 1.
+    p = Placement(downbeat_offset_s=0.5, intro_bars=1, region_tick=2880, downbeat_bar=2)
+    out = section_markers([_sec("A", 0.0), _sec("B", 2.5)], 0.0, p, 120)
+    assert out == [(0, "A"), (7680, "B")]

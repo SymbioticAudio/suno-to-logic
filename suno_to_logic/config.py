@@ -8,7 +8,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from .models import SeparatorBackend
+from .models import SectionLabels, SeparatorBackend
 
 
 class SunoPrepConfig(BaseModel):
@@ -36,6 +36,7 @@ class SunoPrepConfig(BaseModel):
     choose_stems: bool = False
     choose_grid_anchor: bool = False
     detect_sections: bool = False
+    section_labels: SectionLabels = SectionLabels.LETTERS
     repair_midi: bool = False
     requantize_midi: bool = False
     requantize_mode: str = "light"  # strict|light|swing|triplet

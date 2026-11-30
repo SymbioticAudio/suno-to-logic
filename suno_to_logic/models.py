@@ -43,6 +43,12 @@ class ExportFormat(str, Enum):
     AAF = "aaf"
 
 
+class SectionLabels(str, Enum):
+    """How detected sections are named: similarity letters (A, B, A, ...) or song-form names."""
+    LETTERS = "letters"
+    NAMES = "names"
+
+
 class SeparatorBackend(str, Enum):
     DEMUCS = "demucs"
     UVR = "uvr"
@@ -216,6 +222,9 @@ class Section(BaseModel):
     start_bar: int = 0
     end_bar: int = 0
     confidence: float = 0.0
+    # Evidence for the start boundary, "+"-joined: "novelty", "stem_entry:<stem>",
+    # "stem_exit:<stem>"; "start" for the first section.
+    source: str = ""
 
 
 class SectionDetectionResult(BaseModel):
