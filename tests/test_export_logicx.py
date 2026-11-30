@@ -12,6 +12,7 @@ import pytest
 import soundfile as sf
 
 from logicx import ProjectData
+from logicx import inspect as lx_inspect
 
 from suno_to_logic.config import SunoPrepConfig
 from suno_to_logic.features.export_logicx import (
@@ -20,6 +21,7 @@ from suno_to_logic.features.export_logicx import (
     SessionSpec,
     build_logicx,
     build_session_spec,
+    build_smoke,
     load_sections,
     midi_notes_from_file,
     read_back,
@@ -98,6 +100,67 @@ def test_build_round_trip(tmp_path):
     assert len(wavs) == 2
     for w in wavs:
         assert sf.info(w).subtype == "PCM_24"
+
+
+def _track_contents(bundle: Path) -> list[tuple[str, list]]:
+    """[(track name, [regions on it])] per arrange row, in arrange (stream) order.
+
+    The arrange rows are the populated `karT`@0x040000 rows of row_type 1 (3 = master);
+    each points at an environment channel slot whose `ivnE` carries the display name.
+    Placement events address tracks by 1-based arrange position. Audio regions are
+    identified by name, MIDI regions by their note count.
+    """
+    pd = ProjectData.parse(_project_data(bundle))
+    names = {e["slot"]: e["name"] for e in lx_inspect.environment(pd)}
+    rows = [t for t in lx_inspect.tracks(pd)
+            if t["cluster"] == 0x040000 and t.get("row_type") == 1]
+    model = read_back(bundle)
+    out = []
+    for pos, row in enumerate(rows, start=1):
+        regions = [r["name"] for r in model["audio_regions"] if r["track"] == pos]
+        regions += [len(r["notes"]) for r in model["midi_regions"]
+                    if r["track"] == pos and r["notes"]]
+        out.append((names[row["channel_slot"]], regions))
+    return out
+
+
+def _three_by_three_spec(tmp_path: Path) -> SessionSpec:
+    audio = [
+        AudioTrackSpec(name=n, wav=_sine_wav(tmp_path / f"{n}.wav", 200.0 + 100 * i), tick=0)
+        for i, n in enumerate(["Vocals", "Drums", "Bass"])
+    ]
+    midi = [
+        MidiTrackSpec(name=n, notes=[(j * 480, 60, 100, 240) for j in range(k)], tick=0)
+        for n, k in [("MIDI Vocals", 1), ("MIDI Drums", 2), ("MIDI Bass", 3)]
+    ]
+    return SessionSpec(bpm=120, sample_rate=SR, audio=audio, midi=midi, markers=[])
+
+
+def test_each_region_on_its_own_named_track(tmp_path):
+    out = build_logicx(_three_by_three_spec(tmp_path), tmp_path / "3x3.logicx")
+
+    contents = dict(_track_contents(out))
+    assert contents == {
+        "MIDI Vocals": [1], "MIDI Drums": [2], "MIDI Bass": [3],
+        "Vocals": ["Vocals"], "Drums": ["Drums"], "Bass": ["Bass"],
+    }
+    # exactly our six tracks: no leftover base "Inst 1" / "Audio 1"
+    assert len(_track_contents(out)) == 6
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "row order: the mixed base's own audio track is arrange row 2 and logicx has no "
+    "Logic-validated way to reorder arrange rows; see task-10 report"))
+def test_midi_tracks_come_before_audio_tracks(tmp_path):
+    out = build_logicx(_three_by_three_spec(tmp_path), tmp_path / "order.logicx")
+    assert [name for name, _ in _track_contents(out)] == [
+        "MIDI Vocals", "MIDI Drums", "MIDI Bass", "Vocals", "Drums", "Bass",
+    ]
+
+
+def test_smoke_regions_on_named_tracks(tmp_path):
+    out = build_smoke(tmp_path)
+    assert _track_contents(out) == [("Smoke MIDI", [16]), ("Smoke Audio", ["Smoke Audio"])]
 
 
 def test_build_audio_only(tmp_path):

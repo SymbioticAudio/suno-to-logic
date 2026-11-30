@@ -134,14 +134,18 @@ def build_logicx(spec: SessionSpec, out_bundle: Path, *, lossless: bool = False)
                 # same-named tracks from clobbering each other.
                 (tmp / str(i)).mkdir()
                 wavs.append(to_pcm24(a.wav, tmp / str(i) / f"{a.name}.wav", spec.sample_rate))
+            # The embedded mixed base already holds one instrument and one audio track,
+            # and logicx's 1-based region ordinals count them. Use each base track as our
+            # first track of its kind and synthesize only the rest, so ordinal i is the
+            # track we name i and no unnamed "Inst 1"/"Audio 1" is left over.
             logicx.synthesize_av_region_bundle(
                 None, out_bundle,
-                instruments=len(spec.midi),
-                audio=len(spec.audio),
+                instruments=max(0, len(spec.midi) - BASE_INSTRUMENT_TRACKS),
+                audio=max(0, len(spec.audio) - BASE_AUDIO_TRACKS),
                 audio_regions=[(i + 1, wav, a.tick) for i, (a, wav) in enumerate(zip(spec.audio, wavs))],
                 midi_regions=[(i + 1, m.notes, m.tick, m.name) for i, m in enumerate(spec.midi)],
-                inst_names=[m.name for m in spec.midi],
-                audio_names=[a.name for a in spec.audio],
+                inst_names=[m.name for m in spec.midi[BASE_INSTRUMENT_TRACKS:]],
+                audio_names=[a.name for a in spec.audio[BASE_AUDIO_TRACKS:]],
                 drummer=False,
                 verbose=False,
             )
@@ -154,11 +158,28 @@ def build_logicx(spec: SessionSpec, out_bundle: Path, *, lossless: bool = False)
     return out_bundle
 
 
+# The embedded mixed base's own tracks: channel slot 1 is "Inst 1", slot 2 "Audio 1"
+# (`set_track_name` addresses a channel as KART_BASE_CHAN + (slot - 1) * 0x40000).
+BASE_INSTRUMENT_TRACKS = 1
+BASE_AUDIO_TRACKS = 1
+_BASE_INST_SLOT = 1
+_BASE_AUDIO_SLOT = 2
+
+
+def _name_base_tracks(spec: SessionSpec, pd: ProjectData) -> None:
+    """Give the base's own tracks the names of the first MIDI / audio part they carry."""
+    if spec.midi:
+        logicx.projectdata.set_track_name(pd, _BASE_INST_SLOT, spec.midi[0].name)
+    if spec.audio:
+        logicx.projectdata.set_track_name(pd, _BASE_AUDIO_SLOT, spec.audio[0].name)
+
+
 def _apply_session_maps(spec: SessionSpec, bundle: Path) -> None:
     pd_path = _project_data_path(bundle)
     pd = ProjectData.parse(pd_path.read_bytes())
     pd.set_tempo(spec.bpm)
     pd.set_meter_map([(0, 4, 4)])
+    _name_base_tracks(spec, pd)
     if spec.markers:
         pd.set_markers(spec.markers)
     pd_path.write_bytes(pd.serialize())
