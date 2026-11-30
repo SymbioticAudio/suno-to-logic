@@ -1,0 +1,1407 @@
+<!DOCTYPE html><html lang="en" class="no-js"><head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Turn your Suno AI songs into production-ready Logic Pro projects">
+      
+      
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.ico">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>suno-to-logic Implementation Plan - Suno to Logic</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;display=swap" rel="stylesheet">
+
+  <link href="../../../assets/stylesheets/glightbox.min.css" rel="stylesheet"><script src="../../../assets/javascripts/glightbox.min.js"></script><style id="glightbox-style">
+            html.glightbox-open { overflow: initial; height: 100%; }
+            .gslide-title { margin-top: 0px; user-select: text; }
+            .gslide-desc { color: #666; user-select: text; }
+            .gslide-image img { background: white; }
+            .gscrollbar-fixer { padding-right: 15px; }
+            .gdesc-inner { font-size: 0.75rem; }
+            body[data-md-color-scheme="slate"] .gdesc-inner { background: var(--md-default-bg-color); }
+            body[data-md-color-scheme="slate"] .gslide-title { color: var(--md-default-fg-color); }
+            body[data-md-color-scheme="slate"] .gslide-desc { color: var(--md-default-fg-color); }
+        </style></head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="latte" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#suno-to-logic-implementation-plan" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="Suno to Logic" class="md-header__button md-logo" aria-label="Suno to Logic" data-md-component="logo">
+      
+  <img src="../../../assets/logo-512.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"></path></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Suno to Logic
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              suno-to-logic Implementation Plan
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="latte" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to Frappé" type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to Frappé" for="__palette_1" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"></path></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="frappe" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to Macchiato" type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to Macchiato" for="__palette_2" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"></path></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="macchiato" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to Mocha" type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to Mocha" for="__palette_3" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12.74 5.47c2.36 1.03 3.61 3.56 3.18 5.99A6 6 0 0 1 18 16v.17a3 3 0 0 1 1-.17 3 3 0 0 1 3 3 3 3 0 0 1-3 3H6a4 4 0 0 1-4-4 4 4 0 0 1 4-4h.27C5 12.45 4.6 10.24 5.5 8.26a5.49 5.49 0 0 1 7.24-2.79m-.81 1.83c-1.77-.8-3.84.01-4.62 1.77-.46 1.02-.38 2.15.1 3.06A5.99 5.99 0 0 1 12 10c.7 0 1.38.12 2 .34a3.51 3.51 0 0 0-2.07-3.04m1.62-3.66c-.55-.24-1.1-.41-1.67-.52l2.49-1.3.9 2.89a7.7 7.7 0 0 0-1.72-1.07m-7.46.8c-.49.35-.92.75-1.29 1.19l.11-2.81 2.96.68c-.62.21-1.22.53-1.78.94M18 9.71c-.09-.59-.22-1.16-.41-1.71l2.38 1.5-2.05 2.23c.11-.65.13-1.33.08-2.02M3.04 11.3c.07.6.2 1.17.39 1.7l-2.37-1.5L3.1 9.28c-.1.65-.13 1.33-.06 2.02M19 18h-3v-2a4 4 0 0 0-4-4 4 4 0 0 0-4 4H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h13a1 1 0 0 0 1-1 1 1 0 0 0-1-1"></path></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="mocha" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to Latte" type="radio" name="__palette" id="__palette_3">
+    
+      <label class="md-header__button md-icon" title="Switch to Latte" for="__palette_0" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 19a5 5 0 0 1-5-5 5 5 0 0 1 5-5c1-2.35 3.3-4 6-4 3.43 0 6.24 2.66 6.5 6.03L19 11a4 4 0 0 1 4 4 4 4 0 0 1-4 4zm13-6h-2v-1a5 5 0 0 0-5-5c-2.5 0-4.55 1.82-4.94 4.19C6.73 11.07 6.37 11 6 11a3 3 0 0 0-3 3 3 3 0 0 0 3 3h13a2 2 0 0 0 2-2 2 2 0 0 0-2-2"></path></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required="">
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"></path></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+          <a href="javascript:void(0)" class="md-search__icon md-icon" title="Share" aria-label="Share" data-clipboard="" data-clipboard-text="" data-md-component="search-share" tabindex="-1">
+            
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.15c-.05.21-.08.43-.08.66 0 1.61 1.31 2.91 2.92 2.91s2.92-1.3 2.92-2.91A2.92 2.92 0 0 0 18 16.08"></path></svg>
+          </a>
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"></path></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix="">
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../install/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Installation
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../suno-export/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Exporting from Suno
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../usage-cli/" class="md-tabs__link">
+          
+  
+  
+  Usage
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../features/" class="md-tabs__link">
+          
+  
+  
+  Advanced Features
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../contributing/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Contributing
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation">
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="Suno to Logic" class="md-nav__button md-logo" aria-label="Suno to Logic" data-md-component="logo">
+      
+  <img src="../../../assets/logo-512.png" alt="logo">
+
+    </a>
+    Suno to Logic
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix="">
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../suno-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exporting from Suno
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4">
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Usage
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Usage
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../usage-cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../usage-tui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TUI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../cli-flags/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI Flags Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflow Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reports &amp; Output
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../logic-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Logic Export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../logic-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Logic Validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5">
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Advanced Features
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Advanced Features
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../features/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../features/stem-quality-judgment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stem Quality Judgment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../features/grid-anchor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Grid Anchor (Bar-1 Detection)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../features/section-detection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Section Detection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../features/harmonic-midi-repair/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Harmonic MIDI Repair
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../features/requantization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MIDI Requantization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../features/separation-strategy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Separation Strategy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc">
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+      
+        <li class="md-nav__item">
+  <a href="#global-constraints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Global Constraints
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#review-focus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review Focus
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Review Focus">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#task-1-bootstrap-the-repo-from-upstream" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 1: Bootstrap the repo from upstream
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#task-2-rename-to-suno-to-logic-and-remove-ableton-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 2: Rename to suno-to-logic and remove Ableton export
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#task-3-timeline-module-pure-logic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 3: Timeline module (pure logic)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#task-4-logicx-session-writer-logic-13-smoke-milestone" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 4: .logicx session writer + Logic 13 smoke milestone
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#task-5-full-logic-export-wired-into-the-pipeline-and-cli" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 5: Full Logic export wired into the pipeline and CLI
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#task-6-tui-export-option" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 6: TUI export option
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#task-7-aaf-midi-fallback" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 7: AAF + MIDI fallback
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#task-8-docs-and-final-validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 8: Docs and final validation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="suno-to-logic-implementation-plan">suno-to-logic Implementation Plan<a class="headerlink" href="#suno-to-logic-implementation-plan" title="Permanent link">¶</a></h1>
+<blockquote>
+<p><strong>For agentic workers:</strong> REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (<code>- [ ]</code>) syntax for tracking.</p>
+</blockquote>
+<p><strong>Goal:</strong> Fork suno-to-ableton into <code>suno-to-logic</code>, replacing the Ableton <code>.als</code> export with a native Logic Pro <code>.logicx</code> export (plus an AAF + <code>.mid</code> fallback).</p>
+<p><strong>Architecture:</strong> Keep upstream's discovery → BPM → alignment → stem/MIDI processing → feature pipeline untouched. Add a pure, unit-tested timeline module (seconds → 960-PPQ ticks, intro placement, markers, MIDI part selection, track order) and a thin writer that feeds it to <code>logicx.synthesize_av_region_bundle</code> and the <code>ProjectData</code> map setters. Fallback writer uses <code>pyaaf2</code> + <code>mido</code>.</p>
+<p><strong>Tech Stack:</strong> Python ≥3.11, uv, typer, pydantic, pretty_midi/mido, soundfile, ffmpeg; <code>logicx</code> (LogicProFormatWriter, git dep); <code>pyaaf2</code> (optional extra).</p>
+<p><strong>Spec:</strong> <code>docs/superpowers/specs/2026-11-29-suno-to-logic-design.md</code></p>
+<h2 id="global-constraints">Global Constraints<a class="headerlink" href="#global-constraints" title="Permanent link">¶</a></h2>
+<ul>
+<li>License stays <strong>AGPL-3.0</strong>; README credits steven-ahfu/suno-to-ableton and jonkubis/LogicProFormatWriter (MIT).</li>
+<li><code>logicx</code> pinned: <code>logicx @ git+https://github.com/jonkubis/LogicProFormatWriter@9935ca88a3fad4c4232eb9dd755149e9cc9b9b65</code>.</li>
+<li>Package <code>suno_to_logic</code>, CLI <code>suno-to-logic</code>. macOS only.</li>
+<li>PPQ = 960. Tick 0 = bar 1. Meter 4/4 only. Single tempo (no tempo maps).</li>
+<li><code>logicx</code> accepts <strong>44100 or 48000 Hz PCM WAV</strong> only (reads with Python <code>wave</code>): stems are converted to 24-bit PCM at the project rate before building; any other <code>target_sr</code> → resample to 48000 with a warning.</li>
+<li>Output only inside <code>processed/</code>; never modify Suno source files. Refuse to overwrite an existing output unless <code>--force</code>.</li>
+<li>A Logic "created with an older version" prompt is acceptable; repair/damaged-project prompts are failures.</li>
+<li>Reference clones used for this plan (read-only): upstream <code>ref/</code>, library <code>lpfw/</code> in the session scratchpad; re-clone from GitHub if gone.</li>
+</ul>
+<h2 id="review-focus">Review Focus<a class="headerlink" href="#review-focus" title="Permanent link">¶</a></h2>
+<ol>
+<li><strong>Song with no MIDI</strong> → project with audio tracks only, no instrument tracks, no error. (Task 4 test <code>test_build_audio_only</code>.)</li>
+<li><strong>No sections detected / <code>detect_sections</code> off</strong> → no markers written; <code>set_markers</code> is skipped for an empty list. (Task 3 <code>test_markers_empty</code>; Task 4 <code>test_build_without_markers</code>.)</li>
+<li><strong>Song title with <code>/</code>, <code>:</code>, or leading dots</strong> → sanitized output filename, never a path escape. (Task 3 <code>test_output_name_sanitized</code>.)</li>
+<li><strong>Output already exists</strong> → clear error naming <code>--force</code>; with <code>--force</code> old bundle replaced. (Task 5 <code>test_refuses_overwrite</code> / <code>test_force_overwrites</code>.)</li>
+<li><strong>Downbeat earlier than trim offset or exactly 0</strong> (e.g. <code>align_mode=downbeat</code>) → <code>d=0</code>, everything at tick 0, intro_bars=0. (Task 3 <code>test_placement_zero_intro</code>.)</li>
+</ol>
+<hr>
+<h3 id="task-1-bootstrap-the-repo-from-upstream">Task 1: Bootstrap the repo from upstream<a class="headerlink" href="#task-1-bootstrap-the-repo-from-upstream" title="Permanent link">¶</a></h3>
+<p><strong>Files:</strong>
+- Repo root <code>/Users/lattawb/workspace/Suno2Logic</code> (same folder as <code>.../suno2logic</code>; case-insensitive FS)</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 1:</strong> Move <code>docs/superpowers/</code> to the scratchpad, then <code>git clone https://github.com/steven-ahfu/suno-to-ableton.git .</code> into the (now empty) folder; <code>git remote rename origin upstream</code>; move <code>docs/superpowers/</code> back.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 2:</strong> <code>git checkout -b logic-port</code> (off upstream <code>main</code>).</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 3:</strong> Baseline: <code>uv sync &amp;&amp; uv run pytest -q</code>. Expected: upstream suite passes (record count in commit message). If some tests need optional deps, note which and skip-list nothing.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 4:</strong> Commit: <code>git add docs/superpowers &amp;&amp; git commit -m "docs: add suno-to-logic design and plan"</code>.</li>
+</ul>
+<h3 id="task-2-rename-to-suno-to-logic-and-remove-ableton-export">Task 2: Rename to suno-to-logic and remove Ableton export<a class="headerlink" href="#task-2-rename-to-suno-to-logic-and-remove-ableton-export" title="Permanent link">¶</a></h3>
+<p><strong>Files:</strong>
+- Rename: <code>suno_to_ableton/</code> → <code>suno_to_logic/</code> (<code>git mv</code>)
+- Delete: <code>suno_to_logic/features/export_als.py</code>, <code>templates/</code>, <code>tests/test_export_als.py</code>, <code>docs/als-export.md</code>
+- Modify: <code>pyproject.toml</code> (name <code>suno-to-logic</code>, description "Suno AI export preprocessor for Logic Pro", script <code>suno-to-logic = "suno_to_logic.cli:app"</code>, packages include <code>suno_to_logic*</code>), <code>suno_to_logic/config.py:44-46</code> (drop <code>export_als</code>, <code>als_template</code>, <code>ableton_version</code>), <code>suno_to_logic/pipeline.py:311-321</code> (drop ALS block), <code>suno_to_logic/cli.py</code> (drop <code>--export-als</code>/<code>--als-template</code>/<code>--ableton-version</code>, delete <code>export_als_cmd</code> ~line 435), <code>suno_to_logic/tui.py</code> (drop ALS checkbox/template input/template finder ~787-800, titles → "suno-to-logic" / "Suno AI Export Preprocessor for Logic Pro"), all <code>import suno_to_ableton</code> in package and tests, <code>mkdocs.yml</code>, any Ableton wording in remaining docs/help text.</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 1:</strong> Do the rename and deletions; <code>grep -rni "ableton\|\.als\b\|als_" suno_to_logic tests pyproject.toml</code> → only intentional hits (e.g. upstream credit).</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 2:</strong> Update <code>tests/test_cli.py</code> / <code>tests/test_tui_integration.py</code> / <code>tests/test_config.py</code> assertions that reference ALS flags (delete those cases, don't fake them).</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 3:</strong> <code>uv sync &amp;&amp; uv run pytest -q</code> → PASS; <code>uv run suno-to-logic --help</code> shows no ALS options.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 4:</strong> Commit <code>refactor: rename to suno-to-logic and remove Ableton export</code>.</li>
+</ul>
+<h3 id="task-3-timeline-module-pure-logic">Task 3: Timeline module (pure logic)<a class="headerlink" href="#task-3-timeline-module-pure-logic" title="Permanent link">¶</a></h3>
+<p><strong>Files:</strong>
+- Create: <code>suno_to_logic/logic_timeline.py</code>
+- Test: <code>tests/test_logic_timeline.py</code></p>
+<p><strong>Interfaces:</strong>
+- Produces:
+  - <code>PPQ = 960</code>
+  - <code>seconds_to_ticks(seconds: float, bpm: float) -&gt; int</code> = <code>round(seconds * bpm / 60 * PPQ)</code>
+  - <code>@dataclass(frozen=True) class Placement: downbeat_offset_s: float; intro_bars: int; region_tick: int; downbeat_bar: int</code>
+  - <code>compute_placement(downbeat_time: float, offset_seconds: float, bpm: float) -&gt; Placement</code> —
+    <code>d = max(0, downbeat_time - offset_seconds)</code>; <code>bar_ticks = 4*PPQ</code>; <code>intro_bars = ceil(seconds_to_ticks(d,bpm)/bar_ticks)</code>; <code>region_tick = intro_bars*bar_ticks - seconds_to_ticks(d,bpm)</code>; <code>downbeat_bar = intro_bars + 1</code>. (<code>align_mode="none"</code>: caller passes <code>offset_seconds=0</code>.)
+  - <code>section_markers(sections: list[Section], offset_seconds: float, placement: Placement, bpm: float) -&gt; list[tuple[int, str]]</code> — sections come from the <strong>untrimmed</strong> full mix, so audio-time <code>t = start_time - offset_seconds</code>; tick = <code>placement.region_tick + seconds_to_ticks(t,bpm)</code>, <strong>snapped to nearest bar</strong> (multiple of 3840), clamped ≥0; name = <code>label.title()</code>; duplicates on the same bar keep the first; empty input → <code>[]</code>.
+  - <code>select_midi_variant(cleaned: Path) -&gt; Path</code> — returns <code>cleaned.with_name(cleaned.stem + ".repaired.mid")</code> if exists, else <code>.requantized.mid</code> if exists, else <code>cleaned</code>.
+  - <code>AUDIO_ORDER: list[StemType]</code> = VOCALS, BACKING_VOCALS, DRUMS, PERCUSSION, BASS, GUITAR, PIANO, KEYBOARD, ORGAN, SYNTH, PAD, LEAD, STRINGS, BRASS, WOODWINDS, OTHER, FX, SAMPLE (unknown types go before FX in enum order).
+  - <code>order_stems(files: list[ProcessedFile]) -&gt; list[ProcessedFile]</code> (stable within a type).
+  - <code>audio_track_name(stem_type: StemType) -&gt; str</code> (e.g. <code>BACKING_VOCALS</code> → "Backing Vocals"); full mix → "Reference Mix".
+  - <code>midi_track_name(stem_type: StemType) -&gt; str</code> → <code>"MIDI " + audio_track_name(...)</code>; StemType.OTHER for a whole-song MIDI → "MIDI (Song)".
+  - <code>output_bundle_name(song_title: str, suffix: str) -&gt; str</code> — replace <code>/ : \</code> and control chars with <code>-</code>, strip leading dots/space, empty → "Suno Import"; returns <code>f"{name}{suffix}"</code>.</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 1: Write failing tests</strong> (bpm 120 → 1 s = 1920 ticks, bar = 3840 ticks):</li>
+<li><code>test_seconds_to_ticks</code>: <code>seconds_to_ticks(1.0,120)==1920</code>; <code>(0.25,128)==512</code>.</li>
+<li><code>test_placement_with_intro</code>: <code>compute_placement(downbeat_time=7.0, offset_seconds=1.0, bpm=120)</code> → d=6s=11520 ticks, <code>intro_bars==3</code>, <code>region_tick==0</code>, <code>downbeat_bar==4</code>; and <code>(5.5,0.5,120)</code> → 9600 ticks, <code>intro_bars==3</code>, <code>region_tick==1920</code>.</li>
+<li><code>test_placement_zero_intro</code>: <code>(2.0, 2.0, 120)</code> and <code>(1.0, 2.0, 120)</code> → <code>intro_bars==0, region_tick==0, downbeat_bar==1</code>.</li>
+<li><code>test_section_markers_offset_and_snap</code>: placement <code>region_tick=1920</code>, offset 0.5, sections <code>[intro@0.0, verse@6.6]</code> → <code>[(0,"Intro"),(15360,"Verse")]</code> (intro: t=-0.5s→-960+1920=960 → bar 0; verse: t=6.1s→11712+1920=13632 → nearest bar 15360).</li>
+<li><code>test_markers_empty</code>: <code>[]</code> → <code>[]</code>.</li>
+<li><code>test_select_midi_variant</code> (tmp_path): only cleaned → cleaned; +requantized → requantized; +repaired → repaired.</li>
+<li><code>test_order_stems</code>: shuffled Drums/FX/Vocals/Bass → Vocals, Drums, Bass, FX.</li>
+<li><code>test_track_names</code>: "Backing Vocals", "MIDI Bass", "MIDI (Song)".</li>
+<li><code>test_output_name_sanitized</code>: <code>"a/b: c"</code>→<code>"a-b- c.logicx"</code>; <code>"..x"</code>→<code>"x.logicx"</code>; <code>""</code>→<code>"Suno Import.logicx"</code>.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 2:</strong> <code>uv run pytest tests/test_logic_timeline.py -v</code> → FAIL (module missing).</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 3:</strong> Implement in <code>suno_to_logic/logic_timeline.py</code> (imports <code>StemType</code>, <code>ProcessedFile</code>, <code>Section</code> from <code>.models</code>).</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 4:</strong> Re-run → PASS.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 5:</strong> Commit <code>feat: add Logic timeline placement helpers</code>.</li>
+</ul>
+<h3 id="task-4-logicx-session-writer-logic-13-smoke-milestone">Task 4: <code>.logicx</code> session writer + Logic 13 smoke milestone<a class="headerlink" href="#task-4-logicx-session-writer-logic-13-smoke-milestone" title="Permanent link">¶</a></h3>
+<p><strong>Files:</strong>
+- Modify: <code>pyproject.toml</code> (add pinned <code>logicx</code> dependency)
+- Create: <code>suno_to_logic/features/export_logicx.py</code>
+- Modify: <code>suno_to_logic/cli.py</code> (add <code>logic-smoke</code> command)
+- Create: <code>docs/logic-validation.md</code>
+- Test: <code>tests/test_export_logicx.py</code>, fixtures generated in-test (sine WAVs via soundfile, float32 48 kHz to exercise conversion)</p>
+<p><strong>Interfaces:</strong>
+- Consumes: Task 3 <code>PPQ</code>, <code>seconds_to_ticks</code>.
+- Produces:
+  - <code>@dataclass class AudioTrackSpec: name: str; wav: Path; tick: int</code>
+  - <code>@dataclass class MidiTrackSpec: name: str; notes: list[tuple[int,int,int,int]]; tick: int</code> (notes <code>(tick, pitch, vel, len)</code> region-relative @960)
+  - <code>@dataclass class SessionSpec: bpm: float; sample_rate: int; audio: list[AudioTrackSpec]; midi: list[MidiTrackSpec]; markers: list[tuple[int,str]]</code>
+  - <code>to_pcm24(src: Path, dst: Path, sample_rate: int) -&gt; Path</code> — soundfile read, resample via ffmpeg only if rate differs, write <code>PCM_24</code> WAV.
+  - <code>midi_notes_from_file(path: Path, bpm: float, region_tick: int) -&gt; list[tuple[int,int,int,int]]</code> — all instruments merged (pretty_midi), tick = <code>seconds_to_ticks(start,bpm)</code>, len ≥1 tick, sorted. (MIDI time 0 ≙ trimmed audio sample 0, so ticks are region-relative directly.)
+  - <code>build_logicx(spec: SessionSpec, out_bundle: Path, *, lossless: bool = False) -&gt; Path</code> — converts wavs to a temp dir with <code>to_pcm24</code>; calls <code>logicx.synthesize_av_region_bundle(None, out_bundle, instruments=len(midi), audio=len(audio), audio_regions=[(i+1, wav, tick)], midi_regions=[(i+1, notes, tick, name)], inst_names=..., audio_names=..., drummer=False, verbose=False)</code>; then parses <code>Alternatives/000/ProjectData</code>, <code>set_tempo(bpm)</code>, <code>set_meter_map([(0,4,4)])</code>, <code>set_markers(markers)</code> <strong>only if markers non-empty</strong>; writes back; sets <code>MetaData.plist["BeatsPerMinute"] = float(bpm)</code> (binary plist, as <code>export_beatmap</code> does); if <code>lossless</code>, <code>logicx.convert_bundle_to_alac(out_bundle, verbose=False)</code>. Raises <code>FileExistsError</code> if <code>out_bundle</code> exists.
+  - <code>read_back(bundle: Path) -&gt; dict</code> — <code>logicx.session_model(ProjectData.parse(...))</code>, used by tests.</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 1: Write failing tests:</strong></li>
+<li><code>test_build_round_trip</code>: 2 audio (<code>Vocals</code> tick 1920, <code>Bass</code> tick 1920), 1 MIDI (<code>MIDI Bass</code>, 2 notes, tick 1920), bpm 128, markers <code>[(0,"Intro"),(15360,"Verse")]</code> → <code>read_back</code>: <code>initial_bpm==128.0</code>, <code>meter_map==[(0,4,4)]</code>, <code>markers==[(0,"Intro"),(15360,"Verse")]</code>, two audio regions with <code>position_tick==1920</code>, one MIDI region at 1920 with 2 notes; <code>b"Vocals"</code>, <code>b"Bass"</code>, <code>b"MIDI Bass"</code> each in ProjectData bytes; <code>MetaData.plist</code> BPM 128.0; WAVs inside bundle are PCM_24 (<code>soundfile.info(...).subtype == "PCM_24"</code>).</li>
+<li><code>test_build_audio_only</code>: zero MIDI → succeeds, no MIDI regions.</li>
+<li><code>test_build_without_markers</code>: markers <code>[]</code> → succeeds, <code>markers==[]</code> or only base markers (assert no "Intro").</li>
+<li><code>test_midi_notes_from_file</code>: pretty_midi file with note at 0.5 s, 0.25 s long, bpm 120 → <code>[(960, p, v, 480)]</code>.</li>
+<li><code>test_refuses_existing_bundle</code>: second build to same path → <code>FileExistsError</code>.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 2:</strong> Run → FAIL.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 3:</strong> Add dependency (<code>uv add "logicx @ git+...@9935ca8..."</code>), implement module.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 4:</strong> Run → PASS.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 5:</strong> Add <code>suno-to-logic logic-smoke OUT_DIR</code> → writes <code>OUT_DIR/suno-to-logic smoke.logicx</code>: 1 audio track "Smoke Audio" (4 bars of a click at 120 BPM, one click per beat), 1 instrument track "Smoke MIDI" (quarter notes C4 on each beat for 4 bars), tempo 120, markers <code>[(0,"Start"),(7680,"Bar 3")]</code>. CLI test <code>test_logic_smoke_cli</code> asserts the bundle exists.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 6:</strong> Write <code>docs/logic-validation.md</code> checklist: opens without repair/damaged prompt (an "older version" prompt is OK); tempo shows 120 (or song BPM); tracks named and in order; audio clicks line up with MIDI notes and bar lines; markers at the right bars; for real songs, first downbeat sits on bar <code>downbeat_bar</code> and drums stay on grid at the end of the song.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 7:</strong> Commit <code>feat: add native .logicx session writer and smoke command</code>.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 8: USER GATE — Milestone 1.</strong> Ask the user to copy the smoke bundle to the Logic 13 Mac and run the checklist. Do not start Task 5 until they report back. If Logic 13 rejects it: stop and follow the spec's contingency (re-bake donors per <code>DONORS.md</code>), reprioritizing Task 7.</li>
+</ul>
+<h3 id="task-5-full-logic-export-wired-into-the-pipeline-and-cli">Task 5: Full Logic export wired into the pipeline and CLI<a class="headerlink" href="#task-5-full-logic-export-wired-into-the-pipeline-and-cli" title="Permanent link">¶</a></h3>
+<p><strong>Files:</strong>
+- Modify: <code>suno_to_logic/features/export_logicx.py</code> (add manifest → spec + entry point)
+- Modify: <code>suno_to_logic/models.py</code> (add <code>LogicExportResult</code>)
+- Modify: <code>suno_to_logic/config.py</code> (add <code>export_logic: bool=False</code>, <code>export_format: str="logicx"</code>, <code>lossless: bool=False</code>, <code>force: bool=False</code>)
+- Modify: <code>suno_to_logic/pipeline.py</code> (export step where ALS block was), <code>suno_to_logic/cli.py</code> (<code>process --export-logic --format logicx|aaf --alac --force</code>; new <code>export-logic</code> command reading <code>processed/reports/manifest.json</code>, like <code>report</code> at cli.py ~240)
+- Test: <code>tests/test_export_logicx.py</code> (extend), <code>tests/test_cli.py</code></p>
+<p><strong>Interfaces:</strong>
+- Consumes: Task 3 helpers, Task 4 <code>SessionSpec</code>, <code>build_logicx</code>, <code>midi_notes_from_file</code>.
+- Produces:
+  - <code>class LogicExportResult(BaseModel): output_path: Optional[Path]=None; format: str="logicx"; audio_tracks: int=0; midi_tracks: int=0; markers: int=0; bpm_set: Optional[float]=None; downbeat_bar: int=1</code>
+  - <code>load_sections(config: SunoPrepConfig) -&gt; list[Section]</code> — from <code>reports/sections.json</code> if present else <code>[]</code>.
+  - <code>build_session_spec(manifest: ProcessingManifest, config: SunoPrepConfig, sections: list[Section]) -&gt; SessionSpec</code> — placement from <code>manifest.downbeat_time</code>, <code>manifest.offset_seconds or 0</code>, <code>manifest.bpm</code>; audio = <code>order_stems(manifest.stems)</code> (+ generated stems if they replaced originals per manifest) then full mix last as "Reference Mix" if a processed full-mix file exists; MIDI = one track per <code>manifest.midi_files</code> entry via <code>select_midi_variant</code>, named <code>midi_track_name</code>; all at <code>placement.region_tick</code>; sample rate = <code>manifest.target_sr</code> if in {44100,48000} else 48000 (+warning).
+  - <code>run_export_logic(manifest, config) -&gt; tuple[LogicExportResult, FeatureInvocation]</code> — mirrors upstream <code>run_export_als</code> (feature name <code>"export_logic"</code>, writes <code>reports/logic_export.json</code>, catches exceptions into warnings); handles <code>--force</code> (remove existing bundle with <code>shutil.rmtree</code> only if it ends in <code>.logicx</code> inside <code>resolved_output_dir</code>); dispatches to AAF writer when <code>export_format=="aaf"</code> (Task 7; until then raise <code>NotImplementedError</code> with a clear message). Missing <code>manifest.bpm</code> → warning + no export.</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 1: Write failing tests</strong> (build a fake manifest + processed dir in <code>tmp_path</code>: 3 stems float32 48k, 1 cleaned MIDI + a <code>.repaired.mid</code> sibling, <code>sections.json</code> with 2 sections, <code>downbeat_time=5.5</code>, <code>offset_seconds=0.5</code>, bpm 120):</li>
+<li><code>test_spec_from_manifest</code>: track names in canonical order ending with "Reference Mix"; MIDI path is the repaired file; all ticks == 1920; markers == <code>[(0,"Intro"),(15360,"Verse")]</code> given fixture sections at 0.0 s and 6.6 s.</li>
+<li><code>test_run_export_logic_writes_bundle_and_report</code>: bundle at <code>processed/&lt;Title&gt;.logicx</code>, <code>reports/logic_export.json</code> with <code>downbeat_bar==4</code>.</li>
+<li><code>test_refuses_overwrite</code>: second run → invocation warning mentions <code>--force</code>, original bundle untouched.</li>
+<li><code>test_force_overwrites</code>: with <code>force=True</code> → succeeds.</li>
+<li><code>test_missing_bpm_warns</code>: <code>manifest.bpm=None</code> → no bundle, warning.</li>
+<li><code>test_cli_export_logic</code> (typer <code>CliRunner</code>): <code>export-logic &lt;dir&gt;</code> on the fixture → exit 0, bundle exists.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 2:</strong> Run → FAIL. <strong>Step 3:</strong> Implement. <strong>Step 4:</strong> <code>uv run pytest -q</code> → all PASS.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 5:</strong> Commit <code>feat: export processed songs to Logic Pro projects</code>.</li>
+</ul>
+<h3 id="task-6-tui-export-option">Task 6: TUI export option<a class="headerlink" href="#task-6-tui-export-option" title="Permanent link">¶</a></h3>
+<p><strong>Files:</strong> Modify <code>suno_to_logic/tui.py</code> (checkbox <code>#export-logic</code> "Generate a Logic Pro project (.logicx)", select <code>#export-format</code> logicx/aaf, checkbox <code>#alac</code>; wire into the <code>SunoPrepConfig(...)</code> construction ~line 984); Test <code>tests/test_tui_integration.py</code>.</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 1:</strong> Failing test: toggling <code>#export-logic</code> produces config with <code>export_logic=True</code>, <code>export_format="logicx"</code> (follow existing TUI test patterns in that file).</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 2:</strong> Run → FAIL. <strong>Step 3:</strong> Implement. <strong>Step 4:</strong> Run → PASS.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 5:</strong> Commit <code>feat: add Logic export to the TUI</code>.</li>
+</ul>
+<h3 id="task-7-aaf-midi-fallback">Task 7: AAF + MIDI fallback<a class="headerlink" href="#task-7-aaf-midi-fallback" title="Permanent link">¶</a></h3>
+<p><strong>Files:</strong>
+- Modify: <code>pyproject.toml</code> (optional extra <code>aaf = ["pyaaf2&gt;=1.7"]</code>)
+- Create: <code>suno_to_logic/features/export_aaf.py</code>
+- Modify: <code>suno_to_logic/features/export_logicx.py</code> (<code>export_format=="aaf"</code> dispatch)
+- Test: <code>tests/test_export_aaf.py</code> (<code>pytest.importorskip("aaf2")</code>)</p>
+<p><strong>Interfaces:</strong>
+- Consumes: Task 5 <code>SessionSpec</code> (reuse the same spec), Task 3 <code>PPQ</code>.
+- Produces:
+  - <code>write_aaf(spec: SessionSpec, out_path: Path) -&gt; Path</code> — one composition, one audio track per <code>spec.audio</code> (name = track name), essence <strong>linked</strong> (not embedded) to the PCM24 copies written to <code>processed/stems_pcm24/</code>, each clip starting at <code>spec.audio[i].tick</code> converted to samples (<code>tick / PPQ * 60 / bpm * sample_rate</code>).
+  - <code>write_logic_midi(spec: SessionSpec, out_path: Path) -&gt; Path</code> — mido type-1 file, ticks_per_beat 960: track 0 = tempo <code>bpm2tempo(bpm)</code>, 4/4 time signature, marker meta events from <code>spec.markers</code>; one named track per <code>spec.midi</code> with notes at <code>tick + note_tick</code>.
+  - Output names: <code>output_bundle_name(title, ".aaf")</code> and <code>output_bundle_name(title, " (Logic).mid")</code>.</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 1: Failing tests:</strong> <code>test_aaf_round_trip</code> (reopen with <code>aaf2.open</code>: track count, names, clip start samples = 48000 for tick 1920 @120 BPM/48k); <code>test_logic_midi</code> (mido read: tempo 500000 µs, time sig 4/4, markers, track names "MIDI Bass", first note at tick 1920 + note tick).</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 2:</strong> Run → FAIL. <strong>Step 3:</strong> Implement. <strong>Step 4:</strong> <code>uv sync --extra aaf &amp;&amp; uv run pytest -q</code> → PASS.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 5:</strong> Commit <code>feat: add AAF + MIDI fallback export</code>.</li>
+</ul>
+<h3 id="task-8-docs-and-final-validation">Task 8: Docs and final validation<a class="headerlink" href="#task-8-docs-and-final-validation" title="Permanent link">¶</a></h3>
+<p><strong>Files:</strong> <code>README.md</code>, <code>docs/index.md</code>, <code>docs/logic-export.md</code> (new: what's in the project, intro-in-opening-bars behavior with an example, no-warp/Smart Tempo limitation, <code>--alac</code>, <code>--force</code>, AAF import order: <strong>MIDI first, then AAF</strong>), <code>docs/usage-cli.md</code>, <code>docs/cli-flags.md</code>, <code>docs/install.md</code> (logicx comes with <code>uv sync</code>; <code>--extra aaf</code>), <code>mkdocs.yml</code> nav, <code>AGENTS.md</code> (rename references).</p>
+<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 1:</strong> Write docs; <code>grep -rni ableton docs README.md AGENTS.md</code> → only credit/history mentions.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 2:</strong> <code>uv run pytest -q</code> → PASS; <code>uv run suno-to-logic --help</code> lists <code>export-logic</code>, <code>logic-smoke</code>.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 3:</strong> Commit <code>docs: document Logic export</code>.</li>
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled=""><span class="task-list-indicator"></span></label> <strong>Step 4: USER GATE — Milestone 2.</strong> User runs <code>suno-to-logic process &lt;real song&gt; --export-logic</code> (or sends a song folder), opens the result in Logic 13, and runs the full <code>docs/logic-validation.md</code> checklist. Fix any findings before calling the port done.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden="">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"></path></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tabs", "navigation.sections", "navigation.expand", "navigation.footer", "navigation.top", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "content.code.copy", "content.code.annotate"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  
+<script id="init-glightbox">const lightbox = GLightbox({"touchNavigation": true, "loop": false, "zoomable": true, "draggable": true, "openEffect": "zoom", "closeEffect": "zoom", "slideEffect": "slide"});
+document$.subscribe(()=>{ lightbox.reload(); });
+</script></body></html>
