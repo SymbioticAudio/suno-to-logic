@@ -70,11 +70,19 @@ def as_tempo_map(tempo: TempoMap | float) -> TempoMap:
     return tempo if isinstance(tempo, TempoMap) else TempoMap.constant(tempo)
 
 
+PHASE_TOLERANCE = 0.25  # max distance (in beats) from the running grid to keep a beat
+PHASE_FIT_BEATS = 16  # kept beats the running grid is fitted to
+
+
 def _indexed_beats(beat_times: list[float], downbeat_time: float) -> tuple[np.ndarray, np.ndarray]:
     """(beat index, time) for the beats from the one nearest the downbeat (index 0) on.
 
-    Indices follow the local beat period, so a missed beat skips an index and a
-    spurious beat less than 3/4 of a period after the last kept beat is dropped.
+    Each beat's index comes from a running grid: a line fitted to the last
+    `PHASE_FIT_BEATS` kept beats (time vs index), which gives the local period and
+    phase. A beat more than `PHASE_TOLERANCE` beats off that grid (an off-beat, as
+    when the tracker briefly follows a fill's off-beats) is dropped, so indexing
+    re-locks on the next on-grid beat instead of shifting every later bar. A missed
+    beat just skips an index.
     """
     beats = np.sort(np.asarray(beat_times, dtype=float))
     if len(beats) < 2:
@@ -82,19 +90,19 @@ def _indexed_beats(beat_times: list[float], downbeat_time: float) -> tuple[np.nd
     beats = beats[int(np.argmin(np.abs(beats - downbeat_time))):]
     if len(beats) < 2:
         return np.array([0]), beats
-    recent = [float(np.median(np.diff(beats)))]  # recent single-beat intervals
-    idx, times, last = [0], [float(beats[0])], float(beats[0])
+    first_period = float(np.median(np.diff(beats)))
+    idx, times = [0], [float(beats[0])]
     for t in beats[1:]:
-        period = float(np.median(recent[-8:]))
-        x = (float(t) - last) / period
-        if x < 0.75:
+        if len(idx) < 2:
+            period, origin = first_period, times[0]  # grid: time = origin + period * index
+        else:
+            period, origin = np.polyfit(idx[-PHASE_FIT_BEATS:], times[-PHASE_FIT_BEATS:], 1)
+        f = (float(t) - origin) / period  # fractional beat index on the running grid
+        n = round(f)
+        if abs(f - n) > PHASE_TOLERANCE or n <= idx[-1]:
             continue
-        step = round(x)
-        if step == 1:
-            recent.append(float(t) - last)
-        idx.append(idx[-1] + step)
+        idx.append(n)
         times.append(float(t))
-        last = float(t)
     return np.array(idx), np.array(times)
 
 
@@ -108,7 +116,8 @@ def _smoothed_bar_times(
 ) -> np.ndarray:
     """Bar-line times 0..n_bars from a centred, tricube-weighted moving linear fit of
     time vs beat index (LOESS). The kernel reaches `smooth_bars` bars each side, which
-    gives an effective (half-weight) span of about `smooth_bars` bars."""
+    gives an effective (half-weight) span of about `smooth_bars` bars. One bisquare
+    robustness pass then down-weights outlying beats (a late fill hit, say)."""
     half = smooth_bars * beats_per_bar
     out = np.empty(n_bars + 1)
     for k in range(n_bars + 1):
@@ -120,7 +129,14 @@ def _smoothed_bar_times(
             w = np.ones(3)
         else:
             w = (1 - u[sel] ** 3) ** 3
-        _slope, intercept = np.polyfit(x[sel], times[sel], 1, w=np.sqrt(w))
+        xs, ts = x[sel], times[sel]
+        slope, intercept = np.polyfit(xs, ts, 1, w=np.sqrt(w))
+        resid = np.abs(ts - (slope * xs + intercept))
+        scale = 6.0 * float(np.median(resid))
+        if scale > 1e-9:  # bisquare reweighting (Cleveland's robust LOESS step)
+            robust = np.clip(1 - (resid / scale) ** 2, 0, None) ** 2
+            if np.count_nonzero(w * robust) >= 3:
+                slope, intercept = np.polyfit(xs, ts, 1, w=np.sqrt(w * robust))
         out[k] = intercept
     return out
 
@@ -137,7 +153,8 @@ def build_tempo_map(
     """Tempo map and region placement that put every detected bar line on a Logic bar.
 
     `beat_times` and `downbeat_time` are source-time seconds; `offset_seconds` is the
-    trim applied to the audio/MIDI. Falls back to a constant `bpm` map (and
+    trim applied to the audio/MIDI. The detected beat nearest `downbeat_time` is bar 1
+    of the song, and its smoothed time lands exactly on bar `intro_bars + 1`. Falls back to a constant `bpm` map (and
     `compute_placement`) with fewer than `MIN_BARS` bars of beats; `bpm` defaults to
     the median beat period's tempo.
     """
@@ -151,8 +168,8 @@ def build_tempo_map(
         return TempoMap.constant(bpm), compute_placement(downbeat_time, offset_seconds, bpm)
 
     smoothed = _smoothed_bar_times(idx, times, n_bars, beats_per_bar, smooth_bars)
-    # Bar k on the grid should sit at the detected downbeat plus the smoothed
-    # distance to bar k; `targets` are those times relative to bar 0.
+    # Bar k on the grid should sit at the smoothed bar-k time; `targets` are those
+    # times relative to the smoothed downbeat (bar 0).
     targets = smoothed - smoothed[0]
     bar_bpm = [round(240.0 / (targets[k + 1] - targets[k]), 2) for k in range(n_bars)]
 
@@ -174,7 +191,10 @@ def build_tempo_map(
         k = end
 
     first_bpm = runs[0][1]
-    placement = compute_placement(downbeat_time, offset_seconds, first_bpm)
+    # Anchor on the smoothed downbeat, not the raw one, so that beat's own tracker
+    # jitter (or a --beat-offset shift between detected beats) isn't a constant
+    # offset on every bar line.
+    placement = compute_placement(round(float(smoothed[0]), 6), offset_seconds, first_bpm)
     points = [(0, first_bpm)] + [
         ((placement.intro_bars + bar) * BAR_TICKS, b) for bar, b in runs[1:]
     ]

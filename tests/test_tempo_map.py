@@ -73,13 +73,15 @@ def test_ramp_with_jitter_stays_on_the_grid():
 
     assert tm.points[0][0] == 0
     assert len(tm.points) > 3
-    # Intro keeps the existing placement rule: first downbeat exactly on a bar line.
+    # Intro keeps the existing placement rule: the first downbeat on a bar line. The
+    # anchor is the smoothed bar-0 time, so the TRUE downbeat lands within a few ms.
     d = downbeat - offset
     first_bar_s = 240 / tm.first_bpm
     assert placement.intro_bars == math.ceil(d / first_bar_s)
     assert placement.downbeat_bar == placement.intro_bars + 1
     region_s = tm.ticks_to_seconds(placement.region_tick)
-    assert tm.seconds_to_ticks(region_s + d) == pytest.approx(placement.intro_bars * BAR_TICKS, abs=1)
+    bar_s = tm.ticks_to_seconds(placement.intro_bars * BAR_TICKS)
+    assert abs(region_s + d - bar_s) < 0.005
 
     # Every true bar line maps to within 15 ms of its bar's grid time.
     bar_lines = true[::4]
@@ -138,11 +140,66 @@ def test_dropped_and_extra_beats_keep_bar_phase():
         assert abs(grid_s - t) < 0.015
 
 
-def test_downbeat_is_nearest_beat():
+def test_downbeat_is_nearest_beat_and_anchors_placement():
     beats = list(np.arange(100) * 0.5)  # 120 BPM
-    tm, placement = build_tempo_map(beats, 2.01, 0.0)
+    # e.g. a --beat-offset shift that doesn't land exactly on a detected beat
+    tm, placement = build_tempo_map(beats, 2.07, 0.0)
     assert tm.points == [(0, 120.0)]
-    assert placement == compute_placement(2.01, 0.0, 120.0)
+    assert placement == compute_placement(2.0, 0.0, 120.0)
+
+
+def test_jittered_downbeat_does_not_offset_the_grid():
+    beats = np.arange(200) * 60 / 128.0 + 3.0
+    jittered = beats.copy()
+    jittered[0] += 0.008  # the tracker put the downbeat beat itself 8 ms late
+    tm, placement = build_tempo_map(list(jittered), float(jittered[0]), 0.0)
+    region_s = tm.ticks_to_seconds(placement.region_tick)
+    for k, t in enumerate(beats[::4]):
+        grid_s = tm.ticks_to_seconds((placement.intro_bars + k) * BAR_TICKS) - region_s
+        assert abs(grid_s - t) < 0.002
+
+
+def test_offbeat_excursion_does_not_shift_later_bars():
+    bpm = 133.0
+    period = 60 / bpm
+    true = np.arange(320) * period + 4.0
+    det = np.concatenate([true[:100], true[100:108] + period / 2, true[108:]])
+    tm, placement = build_tempo_map(list(det), 4.0, 0.0)
+
+    region_s = tm.ticks_to_seconds(placement.region_tick)
+    errors = [
+        abs(tm.ticks_to_seconds((placement.intro_bars + k) * BAR_TICKS) - region_s - t)
+        for k, t in enumerate(true[::4])
+    ]
+    assert max(errors) < 0.015
+    assert all(abs(b - bpm) <= 0.5 for _, b in tm.points), tm.points
+    reported = grid_error_ms(tm, placement, list(det), 4.0, 0.0)
+    assert reported == pytest.approx(max(errors) * 1000, abs=1.0)
+
+
+def test_offbeat_excursion_reported_honestly_with_a_constant_map():
+    # The error metric uses the same indexing; it must not hide a one-beat shift.
+    period = 60 / 133.0
+    true = np.arange(320) * period + 4.0
+    det = np.concatenate([true[:100], true[100:108] + period / 2, true[108:]])
+    wrong = TempoMap.constant(133.0 * 1.01)  # drifts ~1 % -> > 100 ms by the end
+    p = compute_placement(4.0, 0.0, 133.0 * 1.01)
+    region_s = wrong.ticks_to_seconds(p.region_tick)
+    own = max(
+        abs(wrong.ticks_to_seconds((p.intro_bars + k) * BAR_TICKS) - region_s - t)
+        for k, t in enumerate(true[::4])
+    )
+    assert grid_error_ms(wrong, p, list(det), 4.0, 0.0) == pytest.approx(own * 1000, abs=1.0)
+
+
+def test_single_outlier_beat_does_not_spike_a_bar():
+    bpm = 128.0
+    beats = np.arange(200) * 60 / bpm + 3.0
+    beats[50] += 0.040  # one drum-fill hit 40 ms late
+    tm, placement = build_tempo_map(list(beats), 3.0, 0.0)
+    per_bar = _per_bar_bpm(tm, placement.intro_bars, 49)
+    assert np.all(np.abs(per_bar - bpm) < 0.1), per_bar[8:18]
+    assert tm.points == [(0, bpm)]  # the outlier is weighted out entirely
 
 
 def test_falls_back_to_constant_with_too_few_bars():

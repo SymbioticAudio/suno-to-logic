@@ -32,6 +32,7 @@ So by default the export builds a Logic tempo map from the beats detected in the
 - Each bar's tempo is measured from the detected beats, smoothed over about 4 bars so tracker jitter doesn't make the map jump. Tempos are rounded to 0.01 BPM.
 - Bars whose tempo differs by less than 0.05 BPM share one tempo point, so a steady song gets a single tempo.
 - Intro bars use the first bar's tempo. After the last detected beat, the last tempo holds.
+- Beats the tracker places off the beat grid (for example off-beats during a fill) are ignored, and a single late or early hit is weighted out.
 - Audio is not time-stretched. Logic's grid bends to the audio, so the audio, the MIDI and the section markers stay on the bars.
 
 `reports/logic_export.json` lists the tempo points (`tempo_points`, as 960-PPQ tick and BPM), the range (`bpm_min`, `bpm_max`), and `max_grid_error_ms`: how far the worst detected bar line is from its Logic bar line. The console prints the BPM range.
@@ -50,6 +51,7 @@ Use `--constant-tempo` (or untick **Follow song tempo** in the TUI) when you wan
 ## Limitations
 
 - The tempo map follows bars, not single beats, and it can only follow beats the tracker found. Check `max_grid_error_ms`. If it is large (more than about 20 ms), the beat detection probably locked onto the wrong beats; try `--constant-tempo` or fix the tempo with Logic's Smart Tempo.
+- Long stretches without detected beats, such as a drumless breakdown, give the map little to follow, so its tempo can wobble there. If a breakdown looks wrong, use `--constant-tempo`.
 - Discovery skips Logic "Smart Tempo Multitrack Set *.aif" files and prints a warning. Suno exports named like `Song (Drums).wav` work, and so do numbered ones.
 - The bundled project data comes from Logic 12.0.1, and the output opened cleanly in Logic 13. If a future Logic rejects it, use `--format aaf`. For re-baking the project data, see LogicProFormatWriter's [DONORS.md](https://github.com/jonkubis/LogicProFormatWriter/blob/main/DONORS.md).
 
