@@ -881,3 +881,50 @@ def test_export_without_audio_warns_about_empty_audio_track(tmp_path):
         "No audio stems: Logic project keeps an empty audio track 'Audio 1' "
         "(the writer cannot delete tracks)"
     ]
+
+
+def test_report_has_tempo_coverage_fields(tmp_path):
+    manifest, config = _ramp_song(tmp_path)
+    result, invocation = run_export_logic(manifest, config)
+    assert invocation.warnings == []
+    report = json.loads((config.reports_dir / "logic_export.json").read_text())
+    assert report["followed_until_s"] == pytest.approx(manifest.beat_times[-1])
+    assert report["beats_used"] == len(manifest.beat_times)
+    assert report["beats_rejected"] == 0
+    assert report["longest_offgrid_run"] == 0
+    assert report["longest_gap_bars"] == pytest.approx(0.25)
+
+
+def test_warns_when_tempo_following_stops_early(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    period = 60 / 120
+    beats = [manifest.downbeat_time + i * period for i in range(200)]
+    # From beat 100 on, the tracker follows the off-beats.
+    manifest.beat_times = beats[:100] + [t + period / 2 for t in beats[100:]]
+    _result, invocation = run_export_logic(manifest, config)
+    (warning,) = [w for w in invocation.warnings if "Tempo map follows" in w]
+    # Beat 99 at source 5.5 + 49.5 s -> project 1.0 + 54.5 = 55.5 s
+    assert "Tempo map follows the song only up to 0:55" in warning
+    assert "--constant-tempo" in warning
+    report = json.loads((config.reports_dir / "logic_export.json").read_text())
+    assert report["longest_offgrid_run"] == 9
+
+
+def test_warns_about_long_beat_gap(tmp_path):
+    manifest, config = make_processed_song(tmp_path)
+    period = 60 / 120
+    beats = [manifest.downbeat_time + i * period for i in range(200)]
+    manifest.beat_times = beats[:40] + beats[104:]  # 64 beats (16 bars) without drums
+    _result, invocation = run_export_logic(manifest, config)
+    (warning,) = [w for w in invocation.warnings if "No beats detected" in w]
+    # gap starts at beat 39: source 5.5 + 19.5 s -> project 1.0 + 24.5 = 25.5 s
+    assert warning.startswith("No beats detected for 16 bars around 0:25")
+    assert "interpolated" in warning
+
+
+def test_no_coverage_fields_for_constant_tempo(tmp_path):
+    manifest, config = _ramp_song(tmp_path)
+    config.tempo_map = False
+    run_export_logic(manifest, config)
+    report = json.loads((config.reports_dir / "logic_export.json").read_text())
+    assert report["followed_until_s"] is None

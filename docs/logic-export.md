@@ -32,10 +32,12 @@ So by default the export builds a Logic tempo map from the beats detected in the
 - Each bar's tempo is measured from the detected beats, smoothed over about 4 bars so tracker jitter doesn't make the map jump. Tempos are rounded to 0.01 BPM.
 - Bars whose tempo differs by less than 0.05 BPM share one tempo point, so a steady song gets a single tempo.
 - Intro bars use the first bar's tempo. After the last detected beat, the last tempo holds.
-- Beats the tracker places off the beat grid (for example off-beats during a fill) are ignored, and a single late or early hit is weighted out.
+- A single late or early hit is weighted out.
+- Off-beats: each beat is checked against the grid the map has followed so far. A short run of off-grid beats (up to 8, for example the tracker following a fill's off-beats) is skipped, and the map picks the beat up again afterwards. After a longer run, the tracker has probably switched to the off-beats for good, so the map **stops following**: it holds the last tempo from there on, and the export warns `Tempo map follows the song only up to m:ss; ...`. Check that part in Logic, or use `--constant-tempo`.
+- Gaps: where no beats were detected (a drumless breakdown, say), the tempo is interpolated between the beats either side. A gap of more than 8 bars gives the warning `No beats detected for N bars around m:ss ...`.
 - Audio is not time-stretched. Logic's grid bends to the audio, so the audio, the MIDI and the section markers stay on the bars.
 
-`reports/logic_export.json` lists the tempo points (`tempo_points`, as 960-PPQ tick and BPM), the range (`bpm_min`, `bpm_max`), and `max_grid_error_ms`: how far the worst detected bar line is from its Logic bar line. The console prints the BPM range.
+`reports/logic_export.json` lists the tempo points (`tempo_points`, as 960-PPQ tick and BPM), the range (`bpm_min`, `bpm_max`), and `max_grid_error_ms`: how far the worst detected bar line is from its Logic bar line. `max_grid_error_ms` covers only the beats the map follows, so it says nothing about the part after following stopped or inside a gap. The coverage fields say how much that is: `followed_until_s` (source time of the last beat followed), `beats_used`, `beats_rejected`, `longest_offgrid_run` and `longest_gap_bars`. The console prints the BPM range, and any coverage warnings. Warning times are on the Logic timeline.
 
 Use `--constant-tempo` (or untick **Follow song tempo** in the TUI) when you want one BPM, for example to edit to a click or when beat detection was poor. `--bpm` and `--snap-bpm` set a single tempo, so they also mean a constant tempo, and the tool prints a note saying so. A constant tempo can drift on a song whose tempo moves; `max_grid_error_ms` shows how far.
 
@@ -51,7 +53,7 @@ Use `--constant-tempo` (or untick **Follow song tempo** in the TUI) when you wan
 ## Limitations
 
 - The tempo map follows bars, not single beats, and it can only follow beats the tracker found. Check `max_grid_error_ms`. If it is large (more than about 20 ms), the beat detection probably locked onto the wrong beats; try `--constant-tempo` or fix the tempo with Logic's Smart Tempo.
-- Long stretches without detected beats, such as a drumless breakdown, give the map little to follow, so its tempo can wobble there. If a breakdown looks wrong, use `--constant-tempo`.
+- Long stretches without detected beats, such as a drumless breakdown, give the map nothing to follow. The tempo there is interpolated, so a tempo change inside the breakdown is spread across it. If a breakdown looks wrong, use `--constant-tempo`.
 - Discovery skips Logic "Smart Tempo Multitrack Set *.aif" files and prints a warning. Suno exports named like `Song (Drums).wav` work, and so do numbered ones.
 - The bundled project data comes from Logic 12.0.1, and the output opened cleanly in Logic 13. If a future Logic rejects it, use `--format aaf`. For re-baking the project data, see LogicProFormatWriter's [DONORS.md](https://github.com/jonkubis/LogicProFormatWriter/blob/main/DONORS.md).
 

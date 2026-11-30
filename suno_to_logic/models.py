@@ -267,8 +267,15 @@ class LogicExportResult(BaseModel):
     tempo_points: list[tuple[int, float]] = Field(default_factory=list)  # (tick @960 PPQ, bpm)
     bpm_min: Optional[float] = None
     bpm_max: Optional[float] = None
-    # Max |detected bar line - its grid bar line| over the detected bars (None: no beats).
+    # Max |detected bar line - its grid bar line| over the bars the map admitted
+    # (None: no beats).
     max_grid_error_ms: Optional[float] = None
+    # Tempo-map coverage (None/0 with a constant tempo). Times are source seconds.
+    followed_until_s: Optional[float] = None  # last beat the map follows
+    beats_used: int = 0
+    beats_rejected: int = 0
+    longest_offgrid_run: int = 0
+    longest_gap_bars: Optional[float] = None
 
 
 class ProcessingManifest(BaseModel):

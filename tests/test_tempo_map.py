@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 
 from suno_to_logic.logic_timeline import BAR_TICKS, PPQ, compute_placement
-from suno_to_logic.tempo_map import TempoMap, build_tempo_map, grid_error_ms
+from suno_to_logic.tempo_map import (
+    MAX_OFFGRID_RUN_BEATS,
+    TempoMap,
+    build_tempo_map,
+    grid_error_ms,
+    tempo_map_report,
+)
 
 
 def _ramp_beats(bpm0: float, bpm1: float, duration: float, start: float = 0.0) -> np.ndarray:
@@ -226,3 +232,74 @@ def test_constant_map_shows_drift_on_ramp():
     tm = TempoMap.constant(133.5)
     placement = compute_placement(1.0, 0.0, 133.5)
     assert grid_error_ms(tm, placement, beats, 1.0, 0.0) > 50.0
+
+
+# --- Coverage: long off-beat runs and gaps ---
+
+def _linspace_ramp(b0: float, b1: float, n: int, start: float) -> np.ndarray:
+    bpms = np.linspace(b0, b1, n)
+    return start + np.concatenate([[0], np.cumsum(60 / bpms[:-1])])
+
+
+def _permanent_offbeat_song():
+    period = 60 / 133
+    steady = np.arange(200) * period + 4.0
+    ramp = _linspace_ramp(133, 136, 200, steady[-1] + period)
+    true = np.concatenate([steady, ramp])
+    per = np.diff(true, append=true[-1] + 60 / 136)
+    det = np.concatenate([steady, true[200:] + per[200:] / 2])  # tracker locks onto off-beats
+    return true, det
+
+
+def test_long_offbeat_run_stops_following():
+    true, det = _permanent_offbeat_song()
+    tm, placement = build_tempo_map(list(det), 4.0, 0.0)
+    assert all(133 - 0.5 <= b <= 136 + 0.5 for _, b in tm.points), tm.points
+    # The map holds the last tempo after following stops: the true first 200 beats fit.
+    region_s = tm.ticks_to_seconds(placement.region_tick)
+    for k, t in enumerate(true[:200:4]):
+        grid_s = tm.ticks_to_seconds((placement.intro_bars + k) * BAR_TICKS) - region_s
+        assert abs(grid_s - t) < 0.015
+
+    report = tempo_map_report(list(det), 4.0)
+    assert report.followed_until_s == pytest.approx(true[199])
+    assert report.stopped_early
+    assert report.beats_used == 200
+    assert report.beats_rejected == 200
+    assert report.longest_offgrid_run == MAX_OFFGRID_RUN_BEATS + 1
+    # The grid error covers admitted bars only, and they are on the grid.
+    assert grid_error_ms(tm, placement, list(det), 4.0, 0.0) < 1.0
+
+
+def test_short_offbeat_run_relocks():
+    period = 60 / 133.0
+    true = np.arange(320) * period + 4.0
+    det = np.concatenate([true[:100], true[100:108] + period / 2, true[108:]])
+    report = tempo_map_report(list(det), 4.0)
+    assert MAX_OFFGRID_RUN_BEATS == 8
+    assert not report.stopped_early
+    assert report.followed_until_s == pytest.approx(true[-1])
+    assert report.beats_used == 312
+    assert report.beats_rejected == 8
+    assert report.longest_offgrid_run == 8
+    assert report.longest_gap_bars == pytest.approx(9 / 4)
+
+
+def test_gap_is_reported_and_interpolated():
+    period = 60 / 133.0
+    true = np.arange(300) * period + 4.0
+    det = np.concatenate([true[:86], true[150:]])  # a 64-beat drumless breakdown
+    report = tempo_map_report(list(det), 4.0)
+    assert report.longest_gap_bars == pytest.approx(65 / 4)  # beat 85 to beat 150
+    assert report.longest_gap_at_s == pytest.approx(true[85])
+    assert not report.stopped_early
+    # Across the gap the tempo is interpolated, not extrapolated into a spike.
+    tm, _ = build_tempo_map(list(det), 4.0, 0.0)
+    assert tm.points == [(0, 133.0)]
+
+
+def test_report_without_beats():
+    report = tempo_map_report([], 0.0)
+    assert report.followed_until_s is None
+    assert report.beats_used == 0
+    assert not report.stopped_early

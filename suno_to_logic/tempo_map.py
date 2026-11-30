@@ -72,26 +72,42 @@ def as_tempo_map(tempo: TempoMap | float) -> TempoMap:
 
 PHASE_TOLERANCE = 0.25  # max distance (in beats) from the running grid to keep a beat
 PHASE_FIT_BEATS = 16  # kept beats the running grid is fitted to
+# More consecutive off-grid beats than this and the map stops following: the tracker
+# has locked onto the off-beats, and re-locking later could land half a beat out.
+MAX_OFFGRID_RUN_BEATS = 8
 
 
-def _indexed_beats(beat_times: list[float], downbeat_time: float) -> tuple[np.ndarray, np.ndarray]:
-    """(beat index, time) for the beats from the one nearest the downbeat (index 0) on.
+@dataclass
+class _Indexing:
+    idx: np.ndarray  # admitted beats' indices (downbeat = 0)
+    times: np.ndarray  # admitted beats' source times
+    candidates: int  # detected beats from the downbeat on
+    longest_offgrid_run: int
+    stopped: bool  # following stopped at a long off-grid run
+    last_beat_s: float | None  # last detected beat
+
+
+def _index_beats(beat_times: list[float], downbeat_time: float) -> _Indexing:
+    """Index the beats from the one nearest the downbeat (index 0) on.
 
     Each beat's index comes from a running grid: a line fitted to the last
-    `PHASE_FIT_BEATS` kept beats (time vs index), which gives the local period and
-    phase. A beat more than `PHASE_TOLERANCE` beats off that grid (an off-beat, as
-    when the tracker briefly follows a fill's off-beats) is dropped, so indexing
-    re-locks on the next on-grid beat instead of shifting every later bar. A missed
-    beat just skips an index.
+    `PHASE_FIT_BEATS` admitted beats (time vs index), which gives the local period
+    and phase. A beat more than `PHASE_TOLERANCE` beats off that grid is rejected.
+    A short off-grid run (an off-beat fill) is skipped and indexing re-locks on the
+    next on-grid beat; after more than `MAX_OFFGRID_RUN_BEATS` in a row, following
+    stops and no later beat is admitted. A missed beat just skips an index.
     """
     beats = np.sort(np.asarray(beat_times, dtype=float))
-    if len(beats) < 2:
-        return np.array([], dtype=int), np.array([])
+    if len(beats) == 0:
+        return _Indexing(np.array([], dtype=int), np.array([]), 0, 0, False, None)
     beats = beats[int(np.argmin(np.abs(beats - downbeat_time))):]
+    last_beat = float(beats[-1])
     if len(beats) < 2:
-        return np.array([0]), beats
+        return _Indexing(np.array([0]), beats, len(beats), 0, False, last_beat)
     first_period = float(np.median(np.diff(beats)))
     idx, times = [0], [float(beats[0])]
+    run = longest = 0
+    stopped = False
     for t in beats[1:]:
         if len(idx) < 2:
             period, origin = first_period, times[0]  # grid: time = origin + period * index
@@ -100,10 +116,64 @@ def _indexed_beats(beat_times: list[float], downbeat_time: float) -> tuple[np.nd
         f = (float(t) - origin) / period  # fractional beat index on the running grid
         n = round(f)
         if abs(f - n) > PHASE_TOLERANCE or n <= idx[-1]:
+            run += 1
+            longest = max(longest, run)
+            if run > MAX_OFFGRID_RUN_BEATS:
+                stopped = True
+                break
             continue
+        run = 0
         idx.append(n)
         times.append(float(t))
-    return np.array(idx), np.array(times)
+    return _Indexing(np.array(idx), np.array(times), len(beats), longest, stopped, last_beat)
+
+
+def _indexed_beats(beat_times: list[float], downbeat_time: float) -> tuple[np.ndarray, np.ndarray]:
+    """(beat index, time) of the admitted beats; see `_index_beats`."""
+    ix = _index_beats(beat_times, downbeat_time)
+    return ix.idx, ix.times
+
+
+@dataclass(frozen=True)
+class TempoMapReport:
+    """How much of the song the tempo map follows (times are source seconds)."""
+
+    followed_until_s: float | None  # last admitted beat
+    beats_used: int
+    beats_rejected: int  # detected beats from the downbeat on that were not admitted
+    longest_offgrid_run: int  # consecutive beats off the running grid
+    longest_gap_bars: float  # largest gap between admitted beats, in bars
+    longest_gap_at_s: float | None  # the admitted beat that starts that gap
+    stopped_early: bool  # stopped at a long off-grid run > 2 bars before the last beat
+
+
+def tempo_map_report(
+    beat_times: list[float], downbeat_time: float, *, beats_per_bar: int = 4
+) -> TempoMapReport:
+    """Coverage of the map `build_tempo_map` makes from the same beats."""
+    ix = _index_beats(beat_times, downbeat_time)
+    if len(ix.idx) == 0:
+        return TempoMapReport(None, 0, 0, 0, 0.0, None, False)
+    gap_beats, gap_at = 0, None
+    if len(ix.idx) > 1:
+        gaps = np.diff(ix.idx)
+        g = int(np.argmax(gaps))
+        gap_beats, gap_at = int(gaps[g]), float(ix.times[g])
+    followed = float(ix.times[-1])
+    period = (
+        float(np.polyfit(ix.idx[-PHASE_FIT_BEATS:], ix.times[-PHASE_FIT_BEATS:], 1)[0])
+        if len(ix.idx) > 1 else 0.0
+    )
+    stopped_early = ix.stopped and ix.last_beat_s - followed > 2 * beats_per_bar * period
+    return TempoMapReport(
+        followed_until_s=followed,
+        beats_used=len(ix.idx),
+        beats_rejected=ix.candidates - len(ix.idx),
+        longest_offgrid_run=ix.longest_offgrid_run,
+        longest_gap_bars=gap_beats / beats_per_bar,
+        longest_gap_at_s=gap_at,
+        stopped_early=bool(stopped_early),
+    )
 
 
 def _bar_lines(idx: np.ndarray, times: np.ndarray, beats_per_bar: int) -> dict[int, float]:
@@ -122,9 +192,17 @@ def _smoothed_bar_times(
     out = np.empty(n_bars + 1)
     for k in range(n_bars + 1):
         x = idx - k * beats_per_bar
+        # Inside a gap of more than a bar between admitted beats (e.g. a drumless
+        # breakdown), interpolate between the beats either side: a one-sided fit
+        # would extrapolate each edge's tempo and meet in a spike.
+        i1 = int(np.searchsorted(x, 0))  # first admitted beat at or after the bar line
+        if 0 < i1 < len(x) and x[i1] != 0 and x[i1] - x[i1 - 1] > beats_per_bar:
+            x0, x1 = x[i1 - 1], x[i1]
+            out[k] = times[i1 - 1] + (times[i1] - times[i1 - 1]) * (-x0) / (x1 - x0)
+            continue
         u = np.abs(x) / half
         sel = u < 1
-        if sel.sum() < 3:  # too sparse here: fall back to the nearest beats, unweighted
+        if sel.sum() < 3:  # too sparse (an edge): extrapolate the nearest beats
             sel = np.argsort(np.abs(x))[:3]
             w = np.ones(3)
         else:

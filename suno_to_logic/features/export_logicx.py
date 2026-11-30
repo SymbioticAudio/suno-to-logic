@@ -38,7 +38,14 @@ from ..models import (
     SectionDetectionResult,
 )
 from ..reporting import write_json_report
-from ..tempo_map import TempoMap, as_tempo_map, build_tempo_map, grid_error_ms
+from ..tempo_map import (
+    TempoMap,
+    TempoMapReport,
+    as_tempo_map,
+    build_tempo_map,
+    grid_error_ms,
+    tempo_map_report,
+)
 
 Note = tuple[int, int, int, int]  # (tick, pitch, velocity, length) @ 960 PPQ
 
@@ -429,11 +436,61 @@ def _clear_existing_files(paths: list[Path], config: SunoPrepConfig) -> None:
         p.unlink()
 
 
+LONG_GAP_BARS = 8  # warn when the tempo map has no beats for longer than this
+
+
+def _clock(seconds: float) -> str:
+    total = max(0, int(seconds))
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def _coverage_warnings(
+    report: TempoMapReport, manifest: ProcessingManifest, tempo_map: TempoMap, placement: Placement
+) -> list[str]:
+    """Warnings about parts of the song the tempo map doesn't follow. Times are shown
+    on the Logic timeline (project seconds)."""
+    region_s = tempo_map.ticks_to_seconds(placement.region_tick)
+    offset = manifest.offset_seconds or 0.0
+
+    def project(source_s: float) -> str:
+        return _clock(region_s + source_s - offset)
+
+    warnings = []
+    if report.stopped_early and report.followed_until_s is not None:
+        warnings.append(
+            f"Tempo map follows the song only up to {project(report.followed_until_s)}; "
+            "later beats looked off-grid — check that part in Logic or use --constant-tempo"
+        )
+    if report.longest_gap_bars > LONG_GAP_BARS and report.longest_gap_at_s is not None:
+        warnings.append(
+            f"No beats detected for {round(report.longest_gap_bars)} bars around "
+            f"{project(report.longest_gap_at_s)} (e.g. a drumless breakdown); "
+            "the tempo there is interpolated"
+        )
+    return warnings
+
+
 def _export_result(
-    fmt: str, manifest: ProcessingManifest, spec: SessionSpec, placement: Placement
+    fmt: str,
+    manifest: ProcessingManifest,
+    config: SunoPrepConfig,
+    spec: SessionSpec,
+    placement: Placement,
+    invocation: FeatureInvocation,
 ) -> LogicExportResult:
     tempo_map = spec.tempo_map
     bpm_min, bpm_max = tempo_map.bpm_range
+    coverage = {}
+    if follows_song_tempo(manifest, config) and manifest.beat_times:
+        report = tempo_map_report(manifest.beat_times, manifest.downbeat_time)
+        coverage = dict(
+            followed_until_s=report.followed_until_s,
+            beats_used=report.beats_used,
+            beats_rejected=report.beats_rejected,
+            longest_offgrid_run=report.longest_offgrid_run,
+            longest_gap_bars=report.longest_gap_bars,
+        )
+        invocation.warnings += _coverage_warnings(report, manifest, tempo_map, placement)
     return LogicExportResult(
         format=fmt,
         audio_tracks=len(spec.audio),
@@ -448,6 +505,7 @@ def _export_result(
             tempo_map, placement, manifest.beat_times,
             manifest.downbeat_time, manifest.offset_seconds or 0.0,
         ),
+        **coverage,
     )
 
 
@@ -475,7 +533,7 @@ def _run_export_aaf(
             "ALAC (--alac/lossless) does not apply to AAF export; writing 24-bit PCM WAVs"
         )
     aaf_path, midi_path = export_targets(manifest.song_title, config)
-    result = _export_result("aaf", manifest, spec, placement)
+    result = _export_result("aaf", manifest, config, spec, placement, invocation)
 
     _clear_existing_files([aaf_path, midi_path], config)
     write_logic_midi(spec, midi_path, title=manifest.song_title)
@@ -528,7 +586,7 @@ def run_export_logic(
             return _run_export_aaf(manifest, config, spec, placement, invocation)
 
         (bundle,) = export_targets(manifest.song_title, config)
-        result = _export_result("logicx", manifest, spec, placement)
+        result = _export_result("logicx", manifest, config, spec, placement, invocation)
 
         _clear_existing_bundle(bundle, config)
         result.output_path = build_logicx(spec, bundle, lossless=config.lossless)
