@@ -43,6 +43,12 @@ class ExportFormat(str, Enum):
     AAF = "aaf"
 
 
+class SectionLabels(str, Enum):
+    """How detected sections are named: similarity letters (A, B, A, ...) or song-form names."""
+    LETTERS = "letters"
+    NAMES = "names"
+
+
 class SeparatorBackend(str, Enum):
     DEMUCS = "demucs"
     UVR = "uvr"
@@ -216,6 +222,9 @@ class Section(BaseModel):
     start_bar: int = 0
     end_bar: int = 0
     confidence: float = 0.0
+    # Evidence for the start boundary, "+"-joined: "novelty", "stem_entry:<stem>",
+    # "stem_exit:<stem>"; "start" for the first section.
+    source: str = ""
 
 
 class SectionDetectionResult(BaseModel):
@@ -262,8 +271,20 @@ class LogicExportResult(BaseModel):
     audio_tracks: int = 0
     midi_tracks: int = 0
     markers: int = 0
-    bpm_set: Optional[float] = None
+    bpm_set: Optional[float] = None  # the first tempo
     downbeat_bar: int = 1
+    tempo_points: list[tuple[int, float]] = Field(default_factory=list)  # (tick @960 PPQ, bpm)
+    bpm_min: Optional[float] = None
+    bpm_max: Optional[float] = None
+    # Max |detected bar line - its grid bar line| over the bars the map admitted
+    # (None: no beats).
+    max_grid_error_ms: Optional[float] = None
+    # Tempo-map coverage (None/0 with a constant tempo). Times are source seconds.
+    followed_until_s: Optional[float] = None  # last beat the map follows
+    beats_used: int = 0
+    beats_rejected: int = 0
+    longest_offgrid_run: int = 0
+    longest_gap_bars: Optional[float] = None
 
 
 class ProcessingManifest(BaseModel):
@@ -273,6 +294,8 @@ class ProcessingManifest(BaseModel):
     offset_seconds: Optional[float] = None
     offset_samples: Optional[int] = None
     samples_per_beat: Optional[float] = None
+    # The BPM was set by --bpm or --snap-bpm, so the Logic export uses a constant tempo.
+    constant_tempo: bool = False
     beat_times: list[float] = Field(default_factory=list)
     leading_silence: float = 0.0
     downbeat_time: float = 0.0

@@ -8,7 +8,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from .models import SeparatorBackend
+from .models import SectionLabels, SeparatorBackend
 
 
 class SunoPrepConfig(BaseModel):
@@ -36,6 +36,7 @@ class SunoPrepConfig(BaseModel):
     choose_stems: bool = False
     choose_grid_anchor: bool = False
     detect_sections: bool = False
+    section_labels: SectionLabels = SectionLabels.LETTERS
     repair_midi: bool = False
     requantize_midi: bool = False
     requantize_mode: str = "light"  # strict|light|swing|triplet
@@ -58,6 +59,9 @@ class SunoPrepConfig(BaseModel):
     export_logic: bool = False
     export_format: str = "logicx"  # logicx|aaf
     lossless: bool = False  # pack .logicx audio as ALAC .caf
+    # Follow the song's detected beats with a Logic tempo map (off: one constant BPM).
+    # --bpm / --snap-bpm imply a constant tempo.
+    tempo_map: bool = True
 
     @property
     def resolved_output_dir(self) -> Path:

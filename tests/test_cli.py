@@ -31,6 +31,7 @@ from suno_to_logic.models import (
     ReseparationResult,
     Section,
     SectionDetectionResult,
+    SectionLabels,
     SeparatorBackend,
     StemComparisonResult,
     StemType,
@@ -236,6 +237,7 @@ class TestProcess:
         config = mock_pipeline.call_args[0][0]
         assert config.source_dir == project_dir
         assert config.dry_run is False
+        assert config.section_labels == SectionLabels.LETTERS
 
     @patch("suno_to_logic.cli.run_pipeline")
     def test_process_dry_run(self, mock_pipeline, project_dir):
@@ -284,6 +286,7 @@ class TestProcess:
             "--choose-stems",
             "--choose-grid-anchor",
             "--detect-sections",
+            "--section-labels", "names",
             "--repair-midi",
             "--requantize-midi",
             "--requantize-mode", "swing",
@@ -296,6 +299,7 @@ class TestProcess:
         assert config.choose_stems is True
         assert config.choose_grid_anchor is True
         assert config.detect_sections is True
+        assert config.section_labels == SectionLabels.NAMES
         assert config.repair_midi is True
         assert config.requantize_midi is True
         assert config.requantize_mode == "swing"
@@ -581,9 +585,15 @@ class TestDetectSections:
         )
 
         result = runner.invoke(
-            app, ["detect-sections", str(project_dir)]
+            app, ["detect-sections", str(project_dir), "--section-labels", "names"]
         )
         assert result.exit_code == 0
+        audio, _tempo_map, _placement, offset, config = mock_run.call_args.args
+        inv = mock_discover.return_value
+        assert audio.full_mix == inv.full_mix.path and [n for n, _ in audio.stems] == [
+            f.stem_type.value for f in inv.stems
+        ]
+        assert offset == 0.0 and config.section_labels == SectionLabels.NAMES
         assert "Sections" in result.output
         assert "intro" in result.output
         assert "verse" in result.output
@@ -1014,3 +1024,38 @@ def test_process_exits_1_when_export_produced_nothing(mock_pipeline, tmp_path: P
     result = runner.invoke(app, ["process", str(tmp_path), "--export-logic"])
     assert result.exit_code == 1
     assert "export" in result.output.lower()
+
+
+@patch("suno_to_logic.cli.run_pipeline")
+def test_process_tempo_map_flags(mock_pipeline, tmp_path: Path):
+    result = runner.invoke(app, ["process", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert mock_pipeline.call_args[0][0].tempo_map is True
+
+    result = runner.invoke(app, ["process", str(tmp_path), "--constant-tempo"])
+    assert result.exit_code == 0, result.output
+    assert mock_pipeline.call_args[0][0].tempo_map is False
+
+    result = runner.invoke(app, ["process", str(tmp_path), "--tempo-map"])
+    assert mock_pipeline.call_args[0][0].tempo_map is True
+
+
+@pytest.mark.parametrize("flags", [["--bpm", "128"], ["--snap-bpm"]])
+@patch("suno_to_logic.cli.run_pipeline")
+def test_manual_or_snapped_bpm_implies_constant_tempo(mock_pipeline, flags, tmp_path: Path):
+    result = runner.invoke(app, ["process", str(tmp_path), *flags])
+    assert result.exit_code == 0, result.output
+    assert mock_pipeline.call_args[0][0].tempo_map is False
+    assert "constant tempo" in result.output
+
+
+@patch("suno_to_logic.features.export_logicx.run_export_logic")
+def test_export_logic_tempo_map_flags(mock_export, tmp_path: Path):
+    from tests.test_export_logicx import make_processed_song
+
+    make_processed_song(tmp_path)
+    mock_export.return_value = (MagicMock(output_path=None), MagicMock(warnings=[]))
+    runner.invoke(app, ["export-logic", str(tmp_path)])
+    assert mock_export.call_args[0][1].tempo_map is True
+    runner.invoke(app, ["export-logic", str(tmp_path), "--constant-tempo"])
+    assert mock_export.call_args[0][1].tempo_map is False

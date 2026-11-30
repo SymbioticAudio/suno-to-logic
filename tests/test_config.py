@@ -87,3 +87,8 @@ class TestSunoPrepConfig:
         assert (tmp_path / "out" / "stems").is_dir()
         assert (tmp_path / "out" / "midi").is_dir()
         assert (tmp_path / "out" / "reports").is_dir()
+
+
+def test_tempo_map_on_by_default():
+    assert SunoPrepConfig().tempo_map is True
+    assert SunoPrepConfig(tempo_map=False).tempo_map is False

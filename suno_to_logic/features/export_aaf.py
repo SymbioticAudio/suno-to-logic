@@ -19,11 +19,13 @@ from pathlib import Path
 import mido
 
 from ..logic_timeline import PPQ
+from ..tempo_map import TempoMap, as_tempo_map
 from .export_logicx import SessionSpec, to_pcm24
 
 
-def ticks_to_samples(tick: int, bpm: float, sample_rate: int) -> int:
-    return round(tick / PPQ * 60 / bpm * sample_rate)
+def ticks_to_samples(tick: int, tempo: TempoMap | float, sample_rate: int) -> int:
+    """Sample position of `tick` on the project timeline (through the tempo map)."""
+    return round(as_tempo_map(tempo).ticks_to_seconds(tick) * sample_rate)
 
 
 def write_aaf(spec: SessionSpec, out_path: Path) -> Path:
@@ -52,7 +54,7 @@ def write_aaf(spec: SessionSpec, out_path: Path) -> Path:
                 f.content.mobs.append(master)
                 master_slot = master.import_audio_essence(str(wav), spec.sample_rate)
 
-                start = ticks_to_samples(a.tick, spec.bpm, spec.sample_rate)
+                start = ticks_to_samples(a.tick, spec.tempo_map, spec.sample_rate)
                 slot = comp.create_sound_slot(edit_rate=spec.sample_rate)
                 slot.name = a.name
                 clip = master.create_source_clip(slot_id=master_slot.slot_id, media_kind="sound")
@@ -76,7 +78,8 @@ def _absolute_to_delta(events: list[tuple[int, int, mido.Message]]) -> list[mido
 
 
 def write_logic_midi(spec: SessionSpec, out_path: Path, title: str = "") -> Path:
-    """Type-1 SMF at 960 PPQ: conductor track (named `title`; tempo, 4/4, markers) + one named
+    """Type-1 SMF at 960 PPQ: conductor track (named `title`; a tempo per tempo-map point,
+    4/4, markers) + one named
     track per `spec.midi`, notes at `region tick + note tick`."""
     out_path = Path(out_path)
     if out_path.exists() or out_path.is_symlink():
@@ -86,9 +89,10 @@ def write_logic_midi(spec: SessionSpec, out_path: Path, title: str = "") -> Path
 
     conductor = [(0, 0, mido.MetaMessage("track_name", name=title))] if title else []
     conductor += [
-        (0, 0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(spec.bpm))),
-        (0, 0, mido.MetaMessage("time_signature", numerator=4, denominator=4)),
+        (tick, 0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm)))
+        for tick, bpm in spec.tempo_map.points
     ]
+    conductor.append((0, 0, mido.MetaMessage("time_signature", numerator=4, denominator=4)))
     conductor += [(tick, 1, mido.MetaMessage("marker", text=name)) for tick, name in spec.markers]
     mid.tracks.append(mido.MidiTrack(_absolute_to_delta(conductor)))
 

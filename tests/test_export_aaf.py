@@ -141,3 +141,38 @@ def test_logic_midi_refuses_existing(tmp_path):
     with pytest.raises(FileExistsError):
         write_logic_midi(_spec(tmp_path), out)
     assert out.read_bytes() == b"old"
+
+
+# --- Tempo map ---
+
+from suno_to_logic.tempo_map import TempoMap  # noqa: E402
+
+RAMP = TempoMap([(0, 120.0), (3840, 150.0), (7680, 140.0)])
+
+
+def _ramp_spec(tmp_path: Path) -> SessionSpec:
+    spec = _spec(tmp_path)
+    spec.tempo_map = RAMP
+    for t in spec.audio + spec.midi:
+        t.tick = 4800  # 2 s at 120, then 960 ticks at 150 = 2.4 s
+    return spec
+
+
+def test_logic_midi_tempo_per_map_point(tmp_path):
+    out = write_logic_midi(_ramp_spec(tmp_path), tmp_path / "ramp.mid")
+    t, tempos = 0, []
+    for msg in mido.MidiFile(str(out)).tracks[0]:
+        t += msg.time
+        if msg.type == "set_tempo":
+            tempos.append((t, round(mido.tempo2bpm(msg.tempo), 2)))
+    assert tempos == [(0, 120.0), (3840, 150.0), (7680, 140.0)]
+
+
+def test_aaf_clip_start_follows_tempo_map(tmp_path):
+    aaf2 = pytest.importorskip("aaf2")
+    out = write_aaf(_ramp_spec(tmp_path), tmp_path / "ramp.aaf")
+    with aaf2.open(str(out), "r") as f:
+        (comp,) = list(f.content.compositionmobs())
+        for slot in [s for s in comp.slots if s.media_kind == "Sound"]:
+            start, _clip = _clip_start(slot)
+            assert start == round(RAMP.ticks_to_seconds(4800) * SR) == round(2.4 * SR)

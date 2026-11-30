@@ -418,6 +418,12 @@ async def test_tui_logic_export_options(project_dir: Path):
         assert config.export_logic is False
         assert config.export_format == "logicx"
         assert config.lossless is False
+        assert app.query_one("#follow-tempo", Checkbox).label.plain == "Follow song tempo"
+        assert config.tempo_map is True
+
+        app.query_one("#follow-tempo", Checkbox).value = False
+        assert app._build_config().tempo_map is False
+        app.query_one("#follow-tempo", Checkbox).value = True
 
         app.query_one("#export-logic", Checkbox).value = True
         config = app._build_config()
@@ -440,7 +446,7 @@ async def test_tui_export_controls_fit_80x24():
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         assert app.query_one("#export-logic", Checkbox).label.plain == "Export to Logic"
-        for widget_id in ("export-logic", "alac", "export-format"):
+        for widget_id in ("export-logic", "alac", "follow-tempo", "export-format"):
             region = app.query_one(f"#{widget_id}").region
             assert region.width > 0, f"#{widget_id} has no visible width"
             assert region.x >= 0 and region.right <= 80, (

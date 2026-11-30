@@ -107,6 +107,12 @@ def run_pipeline(
                 console.print(f"  [yellow]BPM snap:[/yellow] {bpm_result.bpm:.3f} → {snapped}")
             bpm_result.bpm = snapped
         print_bpm_result(bpm_result)
+        manifest.constant_tempo = config.bpm_override is not None or config.snap_bpm
+        if manifest.constant_tempo and config.tempo_map and config.export_logic:
+            console.print(
+                "  [yellow]Note:[/yellow] a manual or snapped BPM implies a constant tempo "
+                "(no tempo map) in the Logic export"
+            )
         manifest.bpm = bpm_result.bpm
         manifest.bpm_confidence = bpm_result.confidence
         manifest.beat_times = list(bpm_result.beat_times)
@@ -330,15 +336,19 @@ def run_pipeline(
     if config.export_logic:
         console.print("\n[bold]Logic Export:[/bold] Generating Logic Pro project...")
         try:
-            from .features.export_logicx import run_export_logic
+            from .features.export_logicx import bpm_summary, run_export_logic
             logic_result, logic_invocation = run_export_logic(manifest, config)
             manifest.features_invoked.append(logic_invocation)
             if logic_result.output_path:
                 console.print(f"  Exported: {logic_result.output_path}")
                 console.print(
                     f"  Tracks: {logic_result.audio_tracks} audio, "
-                    f"{logic_result.midi_tracks} MIDI, BPM: {logic_result.bpm_set}"
+                    f"{logic_result.midi_tracks} MIDI, {bpm_summary(logic_result)}"
                 )
+                if logic_result.max_grid_error_ms is not None:
+                    console.print(
+                        f"  Bar lines within {logic_result.max_grid_error_ms:.1f} ms of the grid"
+                    )
             elif config.dry_run and logic_invocation.recommendation:
                 console.print(f"  {logic_invocation.recommendation}")
             for w in logic_invocation.warnings:
@@ -413,6 +423,19 @@ def align_generated_stem(
     )
 
 
+def _section_timing(manifest: ProcessingManifest, config: SunoPrepConfig, bpm: float):
+    """The tempo map and placement the Logic export will use, so section boundaries
+    are that session's bar lines; a constant `bpm` grid when no BPM was detected."""
+    from .features.export_logicx import session_timing
+    from .logic_timeline import compute_placement
+    from .tempo_map import TempoMap
+
+    if manifest.bpm is not None:
+        return session_timing(manifest, config)
+    offset = manifest.offset_seconds or 0.0
+    return TempoMap.constant(bpm), compute_placement(manifest.downbeat_time or 0.0, offset, bpm)
+
+
 def _run_advanced_features(
     config: SunoPrepConfig,
     manifest: ProcessingManifest,
@@ -459,17 +482,17 @@ def _run_advanced_features(
 
     # 2. detect-sections
     if config.detect_sections:
-        audio_path = None
-        if inventory.full_mix:
-            audio_path = inventory.full_mix.path
-        elif inventory.stems:
-            audio_path = inventory.stems[0].path
+        from .features.detect_sections import run_detect_sections, section_audio
 
-        if audio_path:
+        # The whole song: the full mix, else a mixdown of every stem (source time).
+        audio = section_audio(inventory)
+        if audio is not None:
             console.print("  Running detect-sections...")
             try:
-                from .features.detect_sections import run_detect_sections
-                _, invocation = run_detect_sections(audio_path, bpm, config)
+                tempo_map, placement = _section_timing(manifest, config, bpm)
+                _, invocation = run_detect_sections(
+                    audio, tempo_map, placement, manifest.offset_seconds or 0.0, config
+                )
                 manifest.features_invoked.append(invocation)
                 if invocation.recommendation:
                     console.print(f"    {invocation.recommendation}")

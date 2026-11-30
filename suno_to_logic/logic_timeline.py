@@ -4,8 +4,12 @@ import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .models import ProcessedFile, Section, StemType
+
+if TYPE_CHECKING:
+    from .tempo_map import TempoMap
 
 PPQ = 960
 BAR_TICKS = 4 * PPQ
@@ -35,16 +39,30 @@ def compute_placement(downbeat_time: float, offset_seconds: float, bpm: float) -
     )
 
 
+def _marker_name(label: str) -> str:
+    return label if label.isupper() else label.title()
+
+
 def section_markers(
-    sections: list[Section], offset_seconds: float, placement: Placement, bpm: float
+    sections: list[Section], offset_seconds: float, placement: Placement, tempo: "TempoMap | float"
 ) -> list[tuple[int, str]]:
-    """Bar-snapped (round-half-up) markers; first wins on duplicate ticks."""
+    """Bar-snapped (round-half-up) markers; first wins on duplicate ticks.
+
+    Names are title-cased ("verse" -> "Verse"); similarity letters ("A", "AB") are kept.
+
+    `tempo` is the session's TempoMap (a bare BPM means a constant tempo)."""
+    from .tempo_map import as_tempo_map
+
+    tempo_map = as_tempo_map(tempo)
+    region_s = tempo_map.ticks_to_seconds(placement.region_tick)
     seen: dict[int, str] = {}
     for s in sections:
-        t = s.start_time - offset_seconds
-        tick = placement.region_tick + seconds_to_ticks(t, bpm)
-        tick = max(0, math.floor(tick / BAR_TICKS + 0.5) * BAR_TICKS)
-        seen.setdefault(tick, s.label.title())
+        tick = tempo_map.seconds_to_ticks(region_s + s.start_time - offset_seconds)
+        # A section that starts at (or before) the start of the trimmed audio opens the
+        # song: it takes the bar it starts in, never the next one.
+        snap = 0.0 if s.start_time <= offset_seconds else 0.5
+        tick = max(0, math.floor(tick / BAR_TICKS + snap) * BAR_TICKS)
+        seen.setdefault(tick, _marker_name(s.label))
     return sorted(seen.items())
 
 
@@ -73,6 +91,39 @@ AUDIO_ORDER: list[StemType] = [
 def order_stems(files: list[ProcessedFile]) -> list[ProcessedFile]:
     rank = {t: i for i, t in enumerate(AUDIO_ORDER)}
     return sorted(files, key=lambda f: rank[f.stem_type])
+
+
+# Types whose MIDI part and audio stem needn't be the same part ("MIDI (Song)" vs a
+# "Choir" stem), or that never carry MIDI; they are never put side by side as a pair.
+_UNPAIRED_TYPES = {StemType.OTHER, StemType.FX, StemType.SAMPLE, StemType.FULL_MIX}
+
+
+def logic_track_layout(
+    audio_files: list[ProcessedFile], midi_files: list[ProcessedFile]
+) -> tuple[list[ProcessedFile], list[ProcessedFile]]:
+    """(MIDI order, audio order) for the .logicx writer.
+
+    The writer can only produce rows as: one instrument track, one audio track, then
+    the remaining instrument tracks, then the remaining audio tracks. So rows 1-2 hold
+    the first canonical type that has both a MIDI part and an audio stem (falling back
+    to the first of each), and the rest follow in canonical order (Reference Mix last).
+    """
+    midi, audio = order_stems(midi_files), order_stems(audio_files)
+    audio_types = {f.stem_type for f in audio}
+    pair = next(
+        (f.stem_type for f in midi
+         if f.stem_type in audio_types and f.stem_type not in _UNPAIRED_TYPES),
+        None,
+    )
+    if pair is not None:
+        midi = _move_first_of_type_to_front(midi, pair)
+        audio = _move_first_of_type_to_front(audio, pair)
+    return midi, audio
+
+
+def _move_first_of_type_to_front(files: list[ProcessedFile], t: StemType) -> list[ProcessedFile]:
+    i = next(i for i, f in enumerate(files) if f.stem_type == t)
+    return [files[i], *files[:i], *files[i + 1:]]
 
 
 _NUMBERED_RE = re.compile(r"^\d+\s+(.+)$")
